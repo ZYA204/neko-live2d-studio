@@ -3,7 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>NEKO·Live2D Studio — WebGL2 调参台与面捕口播工作台</title>
+  <title>NEKO·Live2D Studio — Zero-SDK WebGL2 Live2D Workbench</title>
+  <meta name="description" content="Zero-SDK WebGL2 14-Layer Live2D Studio with 3D spherical head turn, S-curve hip wave, 18-chain spring physics, direct touch interactions, ARKit face tracking, and Cubism PSD export." />
+  <!-- Open Graph & X (Twitter) Share Card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="NEKO·Live2D Studio — Zero-SDK WebGL2 Live2D Workbench" />
+  <meta property="og:description" content="14-Layer WebGL2 Live2D Studio: Touch Headpat/Poke/Boing, S-Curve Hip Wave, 10 Expressions, Real-Time Stocking Shaders, ARKit Face Tracking & One-Click Cubism PSD Export." />
+  <meta property="og:image" content="./og-cover.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="NEKO·Live2D Studio — Zero-SDK WebGL2 Live2D Workbench" />
+  <meta name="twitter:description" content="Pure-browser 14-Layer WebGL2 Live2D Studio with touch interactions, S-curve hip wave, stocking shaders, ARKit face tracking & Cubism PSD export." />
+  <meta name="twitter:image" content="./og-cover.png" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M6 15L9.5 5.5L16.5 11.5H19.5L26.5 5.5L30 15C31 18 31 23 28 27C25.5 30 22 31 18 31C14 31 10.5 30 8 27C5 23 5 18 6 15Z' fill='%23DBEAFE' stroke='%232563EB' stroke-width='2'/%3E%3Ccircle cx='13.5' cy='19.5' r='2.2' fill='%231E3A8A'/%3E%3Ccircle cx='22.5' cy='19.5' r='2.2' fill='%231E3A8A'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
@@ -118,11 +129,11 @@
             <span class="hud-v" id="hudFps">60</span>
           </div>
           <div class="hud-chip">
-            <span class="hud-k">引擎</span>
+            <span class="hud-k" id="hudEngineKey">引擎</span>
             <span class="hud-v" id="hudMeshInfo">WebGL2</span>
           </div>
           <div class="hud-chip">
-            <span class="hud-k">视角</span>
+            <span class="hud-k" id="hudCamKey">视角</span>
             <span class="hud-v" id="hudCam">全身</span>
           </div>
         </div>
@@ -150,7 +161,7 @@
             </button>
           </div>
           <div class="stage-hud-bl" id="stageHudBl">
-            <span>点击摸头 / 戳脸 / 弹跳 · 滚轮缩放 · 拖拽平移 · H 纯净</span>
+            <span>点击摸头 / 戳脸 / 弹跳 · 双击空白复位 · 滚轮缩放 · H 纯净</span>
           </div>
         </div>
 
@@ -268,27 +279,27 @@
             </div>
             <div class="slider-stack compact">
               <div class="slider-row">
-                <div class="slider-label"><span>左右转 (Angle X)</span><output id="valAngleX">0.0°</output></div>
+                <div class="slider-label"><span data-i18n="p_angleX">左右转 (Angle X)</span><output id="valAngleX">0.0°</output></div>
                 <input type="range" class="param-slider" data-param="angleX" min="-30" max="30" step="0.5" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>上下仰俯 (Angle Y)</span><output id="valAngleY">0.0°</output></div>
+                <div class="slider-label"><span data-i18n="p_angleY">上下仰俯 (Angle Y)</span><output id="valAngleY">0.0°</output></div>
                 <input type="range" class="param-slider" data-param="angleY" min="-30" max="30" step="0.5" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>歪头倾斜 (Angle Z)</span><output id="valAngleZ">0.0°</output></div>
+                <div class="slider-label"><span data-i18n="p_angleZ">歪头倾斜 (Angle Z)</span><output id="valAngleZ">0.0°</output></div>
                 <input type="range" class="param-slider" data-param="angleZ" min="-30" max="30" step="0.5" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>身体微摆 (Body Z)</span><output id="valBodyZ">0.0°</output></div>
+                <div class="slider-label"><span data-i18n="p_bodyZ">身体微摆 (Body Z)</span><output id="valBodyZ">0.0°</output></div>
                 <input type="range" class="param-slider" data-param="bodyZ" min="-15" max="15" step="0.5" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>双臂摆动姿态 (Arm)</span><output id="valArmSwing">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_armSwing">双臂摆动姿态 (Arm)</span><output id="valArmSwing">0.00</output></div>
                 <input type="range" class="param-slider" data-param="armSwing" min="-1" max="1" step="0.02" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>猫耳立耳 / 压耳</span><output id="valEarDroop">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_earDroop">猫耳立耳 / 压耳</span><output id="valEarDroop">0.00</output></div>
                 <input type="range" class="param-slider" data-param="earDroop" min="-0.6" max="1.0" step="0.02" value="0" />
               </div>
             </div>
@@ -299,46 +310,46 @@
             <div class="panel-head">
               <h2>眼部与眼神特效</h2>
               <div class="head-actions">
-                <label class="link-eyes-toggle"><input type="checkbox" id="chkLinkEyes" checked /> 联动</label>
+                <label class="link-eyes-toggle"><input type="checkbox" id="chkLinkEyes" checked /> <span id="lblLinkEyes">联动</span></label>
                 <button class="mini-btn" id="btnManualBlink">眨眼</button>
                 <button class="mini-btn" data-reset-group="eyes">重置</button>
               </div>
             </div>
             <div class="slider-stack compact">
               <div class="slider-row">
-                <div class="slider-label"><span>左眼开合</span><output id="valEyeL">1.00</output></div>
+                <div class="slider-label"><span data-i18n="p_eyeL">左眼开合</span><output id="valEyeL">1.00</output></div>
                 <input type="range" class="param-slider" data-param="eyeLOpen" min="0" max="1" step="0.01" value="1" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>右眼开合</span><output id="valEyeR">1.00</output></div>
+                <div class="slider-label"><span data-i18n="p_eyeR">右眼开合</span><output id="valEyeR">1.00</output></div>
                 <input type="range" class="param-slider" data-param="eyeROpen" min="0" max="1" step="0.01" value="1" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>微笑弯眼弧度</span><output id="valEyeSmile">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_eyeSmile">微笑弯眼弧度</span><output id="valEyeSmile">0.00</output></div>
                 <input type="range" class="param-slider" data-param="eyeLSmile" min="0" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>眼球左右位移 (X)</span><output id="valEyeBallX">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_eyeBallX">眼球左右位移 (X)</span><output id="valEyeBallX">0.00</output></div>
                 <input type="range" class="param-slider" data-param="eyeBallX" min="-1" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>眼球上下位移 (Y)</span><output id="valEyeBallY">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_eyeBallY">眼球上下位移 (Y)</span><output id="valEyeBallY">0.00</output></div>
                 <input type="range" class="param-slider" data-param="eyeBallY" min="-1" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>星芒惊喜眼</span><output id="valStarryEye">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_starryEye">星芒惊喜眼</span><output id="valStarryEye">0.00</output></div>
                 <input type="range" class="param-slider" data-param="starryEye" min="0" max="1" step="0.02" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>爱心心动眼</span><output id="valHeartEye">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_heartEye">爱心心动眼</span><output id="valHeartEye">0.00</output></div>
                 <input type="range" class="param-slider" data-param="heartEye" min="0" max="1" step="0.02" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>晕眩蚊香眼</span><output id="valDizzyEye">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_dizzyEye">晕眩蚊香眼</span><output id="valDizzyEye">0.00</output></div>
                 <input type="range" class="param-slider" data-param="dizzyEye" min="0" max="1" step="0.02" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>委屈泪光</span><output id="valTearLevel">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_tearLevel">委屈泪光</span><output id="valTearLevel">0.00</output></div>
                 <input type="range" class="param-slider" data-param="tearLevel" min="0" max="1" step="0.02" value="0" />
               </div>
             </div>
@@ -352,31 +363,31 @@
             </div>
             <div class="slider-stack compact">
               <div class="slider-row">
-                <div class="slider-label"><span>眉毛高低 (Brow Y)</span><output id="valBrowY">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_browY">眉毛高低 (Brow Y)</span><output id="valBrowY">0.00</output></div>
                 <input type="range" class="param-slider" data-param="browY" min="-1" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>眉毛倾斜 (Angle)</span><output id="valBrowAngle">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_browAngle">眉毛倾斜 (Angle)</span><output id="valBrowAngle">0.00</output></div>
                 <input type="range" class="param-slider" data-param="browAngle" min="-1" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>眉毛弯曲度 (Curve)</span><output id="valBrowCurve">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_browCurve">眉毛弯曲度 (Curve)</span><output id="valBrowCurve">0.00</output></div>
                 <input type="range" class="param-slider" data-param="browCurve" min="-1" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>嘴巴张合 (Open)</span><output id="valMouthOpen">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_mouthOpen">嘴巴张合 (Open)</span><output id="valMouthOpen">0.00</output></div>
                 <input type="range" class="param-slider" data-param="mouthOpen" min="0" max="1" step="0.01" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>微笑弧度 (Form)</span><output id="valMouthForm">0.25</output></div>
+                <div class="slider-label"><span data-i18n="p_mouthForm">微笑弧度 (Form)</span><output id="valMouthForm">0.25</output></div>
                 <input type="range" class="param-slider" data-param="mouthForm" min="-1" max="1" step="0.01" value="0.25" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>鼓腮害羞 (Cheek Puff)</span><output id="valCheekPuff">0.00</output></div>
+                <div class="slider-label"><span data-i18n="p_cheekPuff">鼓腮害羞 (Cheek Puff)</span><output id="valCheekPuff">0.00</output></div>
                 <input type="range" class="param-slider" data-param="cheekPuff" min="0" max="1" step="0.02" value="0" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>脸颊腮红 (Blush)</span><output id="valBlush">0.16</output></div>
+                <div class="slider-label"><span data-i18n="p_blush">脸颊腮红 (Blush)</span><output id="valBlush">0.16</output></div>
                 <input type="range" class="param-slider" data-param="blush" min="0" max="1" step="0.01" value="0.16" />
               </div>
             </div>
@@ -395,100 +406,102 @@
             </div>
             <div class="switch-list">
               <label class="switch-row">
-                <span class="sw-title">自然呼吸起伏</span>
+                <span class="sw-title" data-i18n="sw_breath">自然呼吸起伏</span>
                 <input type="checkbox" id="chkNaturalBreath" class="toggle-input" checked />
               </label>
               <label class="switch-row">
-                <span class="sw-title">自动随机眨眼</span>
+                <span class="sw-title" data-i18n="sw_autoBlink">自动随机眨眼</span>
                 <input type="checkbox" id="chkAutoBlink" class="toggle-input" checked />
               </label>
               <label class="switch-row highlight">
                 <div>
-                  <div class="sw-title">S型脊柱扭腰律动</div>
-                  <div class="sw-sub">骨盆与胸腔反相 S 曲线律动</div>
+                  <div class="sw-title" data-i18n="sw_hipWave">S型脊柱扭腰律动</div>
+                  <div class="sw-sub" data-i18n="sw_hipWaveSub">骨盆与胸腔反相 S 曲线律动</div>
                 </div>
                 <input type="checkbox" id="chkHipWave" class="toggle-input accent" />
               </label>
               <label class="switch-row">
-                <span class="sw-title">互动触控音效 (SFX)</span>
+                <span class="sw-title" data-i18n="sw_sfx">互动触控音效 (SFX)</span>
                 <input type="checkbox" id="chkSfx" class="toggle-input" checked />
               </label>
             </div>
             <div class="slider-stack compact">
               <div class="slider-row">
-                <div class="slider-label"><span>S型律动幅度</span><output id="valHipAmp">1.00</output></div>
+                <div class="slider-label"><span data-i18n="phy_hipAmp">S型律动幅度</span><output id="valHipAmp">1.00</output></div>
                 <input type="range" id="sliderHipAmp" min="0.3" max="1.8" step="0.05" value="1.00" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>S型律动速度</span><output id="valHipSpeed">1.00x</output></div>
+                <div class="slider-label"><span data-i18n="phy_hipSpeed">S型律动速度</span><output id="valHipSpeed">1.00x</output></div>
                 <input type="range" id="sliderHipSpeed" min="0.5" max="2.0" step="0.05" value="1.00" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>胸摇软体弹性 (Bust)</span><output id="valPhyBust">0.75</output></div>
+                <div class="slider-label"><span data-i18n="phy_bust">胸摇软体弹性 (Bust)</span><output id="valPhyBust">0.75</output></div>
                 <input type="range" id="sliderPhyBust" min="0" max="1.6" step="0.05" value="0.75" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>果冻眼弹性 (Jelly Eye)</span><output id="valPhyJelly">1.15</output></div>
+                <div class="slider-label"><span data-i18n="phy_jelly">果冻眼弹性 (Jelly Eye)</span><output id="valPhyJelly">1.15</output></div>
                 <input type="range" id="sliderPhyJelly" min="0" max="2.0" step="0.05" value="1.15" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>发丝弹性</span><output id="valPhyHair">1.05</output></div>
+                <div class="slider-label"><span data-i18n="phy_hair">发丝弹性</span><output id="valPhyHair">1.05</output></div>
                 <input type="range" id="sliderPhyHair" min="0" max="2.0" step="0.05" value="1.05" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>裙摆布料飘动</span><output id="valPhySkirt">1.20</output></div>
+                <div class="slider-label"><span data-i18n="phy_skirt">裙摆布料飘动</span><output id="valPhySkirt">1.20</output></div>
                 <input type="range" id="sliderPhySkirt" min="0" max="2.0" step="0.05" value="1.20" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>蝴蝶结与猫尾弹性</span><output id="valPhyAcc">1.15</output></div>
+                <div class="slider-label"><span data-i18n="phy_acc">蝴蝶结与猫尾弹性</span><output id="valPhyAcc">1.15</output></div>
                 <input type="range" id="sliderPhyAcc" min="0" max="2.0" step="0.05" value="1.15" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>猫耳弹性</span><output id="valPhyEar">1.10</output></div>
+                <div class="slider-label"><span data-i18n="phy_ear">猫耳弹性</span><output id="valPhyEar">1.10</output></div>
                 <input type="range" id="sliderPhyEar" min="0" max="2.0" step="0.05" value="1.10" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>阻尼系数</span><output id="valPhyDamp">0.85</output></div>
+                <div class="slider-label"><span data-i18n="phy_damp">阻尼系数</span><output id="valPhyDamp">0.85</output></div>
                 <input type="range" id="sliderPhyDamp" min="0.35" max="1.6" step="0.05" value="0.85" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>呼吸速率</span><output id="valPhyBreathRate">1.00x</output></div>
+                <div class="slider-label"><span data-i18n="phy_breathRate">呼吸速率</span><output id="valPhyBreathRate">1.00x</output></div>
                 <input type="range" id="sliderPhyBreathRate" min="0.4" max="2.0" step="0.05" value="1.00" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>眨眼间隔</span><output id="valPhyBlinkInt">3.40s</output></div>
+                <div class="slider-label"><span data-i18n="phy_blinkInt">眨眼间隔</span><output id="valPhyBlinkInt">3.40s</output></div>
                 <input type="range" id="sliderPhyBlinkInt" min="1.2" max="6.5" step="0.1" value="3.4" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>微风风力强度</span><output id="valWind">0.12</output></div>
+                <div class="slider-label"><span data-i18n="phy_wind">微风风力强度</span><output id="valWind">0.12</output></div>
                 <input type="range" class="param-slider" data-param="wind" min="0" max="1" step="0.01" value="0.12" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>背景八音盒音量</span><output id="valBgmVol">36%</output></div>
+                <div class="slider-label"><span data-i18n="phy_bgmVol">背景八音盒音量</span><output id="valBgmVol">36%</output></div>
                 <input type="range" id="sliderBgmVol" min="0" max="1" step="0.02" value="0.36" />
               </div>
             </div>
           </section>
 
-          <!-- Live 12-Channel Physics Output Telemetry -->
+          <!-- Live 14-Channel Physics Output Telemetry -->
           <section class="panel-card">
             <div class="panel-head">
               <h2>实时物理输出监测</h2>
-              <span class="badge-pill soft">12 路实时</span>
+              <span class="badge-pill soft" id="phyTelemetryBadge">14 路实时</span>
             </div>
             <div class="phy-meters" id="phyMeters">
-              <div class="phy-m-row"><span>后发中段</span><div class="phy-bar"><div class="phy-fill" id="pmBackMid"></div></div></div>
-              <div class="phy-m-row"><span>后发发尾</span><div class="phy-bar"><div class="phy-fill" id="pmBackTip"></div></div></div>
-              <div class="phy-m-row"><span>前刘海</span><div class="phy-bar"><div class="phy-fill" id="pmFront"></div></div></div>
-              <div class="phy-m-row"><span>左右侧发</span><div class="phy-bar"><div class="phy-fill" id="pmSideHair"></div></div></div>
-              <div class="phy-m-row"><span>双臂摆动</span><div class="phy-bar"><div class="phy-fill" id="pmArms"></div></div></div>
-              <div class="phy-m-row"><span>蝴蝶结</span><div class="phy-bar"><div class="phy-fill" id="pmRibbon"></div></div></div>
-              <div class="phy-m-row"><span>左猫耳</span><div class="phy-bar"><div class="phy-fill" id="pmEarL"></div></div></div>
-              <div class="phy-m-row"><span>右猫耳</span><div class="phy-bar"><div class="phy-fill" id="pmEarR"></div></div></div>
-              <div class="phy-m-row"><span>猫尾摇摆</span><div class="phy-bar"><div class="phy-fill" id="pmTail"></div></div></div>
-              <div class="phy-m-row"><span>裙摆布料</span><div class="phy-bar"><div class="phy-fill" id="pmSkirt"></div></div></div>
-              <div class="phy-m-row"><span>果冻眼</span><div class="phy-bar"><div class="phy-fill" id="pmJelly"></div></div></div>
-              <div class="phy-m-row"><span>头饰弹跳</span><div class="phy-bar"><div class="phy-fill" id="pmHeadProp"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_backMid">后发中段</span><div class="phy-bar"><div class="phy-fill" id="pmBackMid"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_backTip">后发发尾</span><div class="phy-bar"><div class="phy-fill" id="pmBackTip"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_front">前刘海</span><div class="phy-bar"><div class="phy-fill" id="pmFront"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_sideHair">左右侧发</span><div class="phy-bar"><div class="phy-fill" id="pmSideHair"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_arms">双臂摆动</span><div class="phy-bar"><div class="phy-fill" id="pmArms"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_ribbon">蝴蝶结</span><div class="phy-bar"><div class="phy-fill" id="pmRibbon"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_earL">左猫耳</span><div class="phy-bar"><div class="phy-fill" id="pmEarL"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_earR">右猫耳</span><div class="phy-bar"><div class="phy-fill" id="pmEarR"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_tail">猫尾摇摆</span><div class="phy-bar"><div class="phy-fill" id="pmTail"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_skirt">裙摆布料</span><div class="phy-bar"><div class="phy-fill" id="pmSkirt"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_hipWave">S型扭腰</span><div class="phy-bar"><div class="phy-fill" id="pmHipWave"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_bust">软体胸摇</span><div class="phy-bar"><div class="phy-fill" id="pmBust"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_jelly">果冻眼</span><div class="phy-bar"><div class="phy-fill" id="pmJelly"></div></div></div>
+              <div class="phy-m-row"><span data-i18n="pm_headProp">头饰弹跳</span><div class="phy-bar"><div class="phy-fill" id="pmHeadProp"></div></div></div>
             </div>
           </section>
         </div>
@@ -503,15 +516,15 @@
             <div class="switch-list">
               <label class="switch-row">
                 <div>
-                  <div class="sw-title">自主活动模式</div>
-                  <div class="sw-sub">无需摄像头 · 自然呼吸、随机眨眼、微摆</div>
+                  <div class="sw-title" data-i18n="sw_auto">自主活动模式</div>
+                  <div class="sw-sub" data-i18n="sw_autoSub">无需摄像头 · 自然呼吸、随机眨眼、微摆</div>
                 </div>
                 <input type="checkbox" id="chkAutonomous" class="toggle-input" checked />
               </label>
               <label class="switch-row">
                 <div>
-                  <div class="sw-title">鼠标视线跟随</div>
-                  <div class="sw-sub">自主模式下眼球与头部跟随光标</div>
+                  <div class="sw-title" data-i18n="sw_mouse">鼠标视线跟随</div>
+                  <div class="sw-sub" data-i18n="sw_mouseSub">自主模式下眼球与头部跟随光标</div>
                 </div>
                 <input type="checkbox" id="chkMouseFollow" class="toggle-input" checked />
               </label>
@@ -520,8 +533,8 @@
 
               <div class="switch-row highlight">
                 <div>
-                  <div class="sw-title">面部识别 + 麦克风口播</div>
-                  <div class="sw-sub" id="trackSubText">MediaPipe ARKit 52 转头/眨眼/鼓腮 + 音量口播</div>
+                  <div class="sw-title" data-i18n="sw_ft">面部识别 + 麦克风口播</div>
+                  <div class="sw-sub" id="trackSubText" data-i18n="sw_ftSub">MediaPipe ARKit 52 转头/眨眼/鼓腮 + 音量口播</div>
                 </div>
                 <input type="checkbox" id="chkFaceTrack" class="toggle-input accent" />
               </div>
@@ -534,26 +547,26 @@
             </div>
 
             <div class="ft-extra-controls">
-              <label class="mini-check"><input type="checkbox" id="chkMicLipSync" checked /> 麦克风口播</label>
-              <label class="mini-check"><input type="checkbox" id="chkMirrorCam" checked /> 镜像画面</label>
-              <label class="mini-check"><input type="checkbox" id="chkShowMesh" checked /> 人脸点云</label>
+              <label class="mini-check"><input type="checkbox" id="chkMicLipSync" checked /> <span data-i18n="ft_mic">麦克风口播</span></label>
+              <label class="mini-check"><input type="checkbox" id="chkMirrorCam" checked /> <span data-i18n="ft_mirror">镜像画面</span></label>
+              <label class="mini-check"><input type="checkbox" id="chkShowMesh" checked /> <span data-i18n="ft_mesh">人脸点云</span></label>
             </div>
 
             <div class="slider-stack compact">
               <div class="slider-row">
-                <div class="slider-label"><span>面捕平滑度</span><output id="valFtSmooth">0.35</output></div>
+                <div class="slider-label"><span data-i18n="ft_smooth">面捕平滑度</span><output id="valFtSmooth">0.35</output></div>
                 <input type="range" id="sliderFtSmooth" min="0.1" max="0.85" step="0.05" value="0.35" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>头部增益</span><output id="valFtHeadGain">1.15</output></div>
+                <div class="slider-label"><span data-i18n="ft_headGain">头部增益</span><output id="valFtHeadGain">1.15</output></div>
                 <input type="range" id="sliderFtHeadGain" min="0.5" max="2.0" step="0.05" value="1.15" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>表情增益</span><output id="valFtExprGain">1.15</output></div>
+                <div class="slider-label"><span data-i18n="ft_exprGain">表情增益</span><output id="valFtExprGain">1.15</output></div>
                 <input type="range" id="sliderFtExprGain" min="0.5" max="2.0" step="0.05" value="1.15" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>麦克风收音灵敏度</span><output id="valMicSens">1.4x</output></div>
+                <div class="slider-label"><span data-i18n="ft_micSens">麦克风收音灵敏度</span><output id="valMicSens">1.4x</output></div>
                 <input type="range" id="sliderMicSens" min="0.5" max="3.0" step="0.1" value="1.4" />
               </div>
             </div>
@@ -563,7 +576,7 @@
             <div class="panel-head">
               <h2>OBS 直播透明源</h2>
             </div>
-            <p class="panel-hint">复制带 <code>?obs=1</code> 的透明源链接粘贴到 OBS 浏览器源，自动隐藏全部控件并输出真透明 Alpha 通道。</p>
+            <p class="panel-hint" id="obsHintText">复制带 <code>?obs=1</code> 的透明源链接粘贴到 OBS 浏览器源，自动隐藏全部控件并输出真透明 Alpha 通道。</p>
             <button class="action-btn-full" id="btnCopyObsLink" type="button">📋 复制 OBS 透明源链接</button>
           </section>
         </div>
@@ -600,11 +613,11 @@
               </div>
               <div class="slider-stack compact">
                 <div class="slider-row">
-                  <div class="slider-label"><span>语速</span><output id="valTtsRate">1.00x</output></div>
+                  <div class="slider-label"><span data-i18n="tts_rate">语速</span><output id="valTtsRate">1.00x</output></div>
                   <input type="range" id="sliderTtsRate" min="0.6" max="1.8" step="0.05" value="1.0" />
                 </div>
                 <div class="slider-row">
-                  <div class="slider-label"><span>音调</span><output id="valTtsPitch">1.10</output></div>
+                  <div class="slider-label"><span data-i18n="tts_pitch">音调</span><output id="valTtsPitch">1.10</output></div>
                   <input type="range" id="sliderTtsPitch" min="0.6" max="1.6" step="0.05" value="1.1" />
                 </div>
               </div>
@@ -618,23 +631,23 @@
                 <button class="mini-btn" data-provider="groq">Groq</button>
               </div>
               <div class="field-row">
-                <label for="ttsCloudUrl">接口地址 (Base URL)</label>
+                <label for="ttsCloudUrl" data-i18n="tts_cloudUrl">接口地址 (Base URL)</label>
                 <input type="text" id="ttsCloudUrl" class="studio-input" value="https://api.openai.com/v1" />
               </div>
               <div class="field-row">
-                <label for="ttsCloudKey">API Key（仅保存在本机浏览器）</label>
+                <label for="ttsCloudKey" data-i18n="tts_cloudKey">API Key（仅保存在本机浏览器）</label>
                 <input type="password" id="ttsCloudKey" class="studio-input" placeholder="sk-..." />
               </div>
               <div class="field-row">
-                <label for="ttsCloudModel">模型</label>
+                <label for="ttsCloudModel" data-i18n="tts_cloudModel">模型</label>
                 <input type="text" id="ttsCloudModel" class="studio-input" value="tts-1" />
               </div>
               <div class="field-row">
-                <label for="ttsCloudVoice">音色</label>
+                <label for="ttsCloudVoice" data-i18n="tts_cloudVoice">音色</label>
                 <input type="text" id="ttsCloudVoice" class="studio-input" value="alloy" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>云端语速</span><output id="valCloudSpeed">1.00x</output></div>
+                <div class="slider-label"><span data-i18n="tts_cloudSpeed">云端语速</span><output id="valCloudSpeed">1.00x</output></div>
                 <input type="range" id="sliderCloudSpeed" min="0.5" max="2.0" step="0.05" value="1.0" />
               </div>
             </div>

@@ -191,11 +191,12 @@ class Live2DStudioApp {
     this.recordDemoMode = urlParams.get('recordDemo') === '1';
     this._onFrameRendered = null;
 
-    // Pointer drag pan vs click-to-touch interaction
+    // Pointer drag pan vs click-to-touch interaction & background double-tap reset
     this.dragging = false;
     this.lastPointer = { x: 0, y: 0 };
     this.pointerDownPos = { x: 0, y: 0 };
     this.pointerMovedDist = 0;
+    this._lastBgTapTime = 0;
 
     // FPS telemetry
     this.fpsAcc = { frames: 0, lastReport: performance.now(), fps: 60 };
@@ -516,6 +517,12 @@ class Live2DStudioApp {
 
     if (this.layers.length > 0) {
       this._showToast(`WebGL2 引擎就绪（${Math.round(performance.now() - tStart)}ms）`, 'success');
+      if (!this.obsMode && !this.recordDemoMode && !sessionStorage.getItem('neko_welcomed')) {
+        sessionStorage.setItem('neko_welcomed', '1');
+        setTimeout(() => {
+          this._showToast(I18N[this.lang]?.welcomeTip || I18N.zh.welcomeTip, 'info');
+        }, 1200);
+      }
       if (this.recordDemoMode) {
         setTimeout(() => this._runAutoDemoRecording(), 350);
       }
@@ -661,7 +668,9 @@ class Live2DStudioApp {
   _setCameraView(cam) {
     this.renderer.setCameraPreset(cam);
     document.querySelectorAll('[data-cam]').forEach((b) => b.classList.toggle('active', b.dataset.cam === cam));
-    document.getElementById('hudCam').textContent = CAMERA_PRESETS[cam]?.label || cam;
+    const t = I18N[this.lang] || I18N.zh;
+    const camLabels = { full: t.camFull, half: t.camHalf, face: t.camFace };
+    document.getElementById('hudCam').textContent = camLabels[cam] || CAMERA_PRESETS[cam]?.label || cam;
   }
 
   _syncMotionButtons() {
@@ -810,6 +819,27 @@ class Live2DStudioApp {
     setText('[data-tts-mode="browser"]', t.ttsBrowser);
     setText('[data-tts-mode="cloud"]', t.ttsCloud);
     setText('#lblSysVoice', t.lblSysVoice);
+    setText('#lblLinkEyes', t.lblLinkEyes);
+    setText('#hudEngineKey', t.hudEngine);
+    setText('#hudCamKey', t.hudView);
+    setText('#phyTelemetryBadge', t.badgeTelemetry);
+    setText('#obsHintText', t.obsHint);
+
+    const camKeyMap = { full: t.camFull, half: t.camHalf, face: t.camFace };
+    if (this.renderer?.cameraPreset && camKeyMap[this.renderer.cameraPreset]) {
+      setText('#hudCam', camKeyMap[this.renderer.cameraPreset]);
+    }
+
+    const ttsInput = document.getElementById('ttsTextInput');
+    if (ttsInput && t.ttsPlaceholder) ttsInput.placeholder = t.ttsPlaceholder;
+
+    // Translate all data-i18n slider, switch, and telemetry labels in one pass
+    if (t.labels) {
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const key = el.getAttribute('data-i18n');
+        if (key && t.labels[key]) el.textContent = t.labels[key];
+      });
+    }
 
     // Mobile bottom nav
     setText('[data-mobile-sheet="left"] .mn-lbl', t.mobStyle);
@@ -1430,12 +1460,13 @@ class Live2DStudioApp {
       if (this.autoShowActive) this._setAutoShow(false);
       this.physics.triggerBoingJump(1.08);
       this.audio.playBoing();
+      const lines = I18N[this.lang]?.touchLines || TOUCH_LINES;
       const rect = this.canvas.getBoundingClientRect();
       this.renderer.spawnTouchBurst(
         rect.left + rect.width * 0.5,
         rect.top + rect.height * 0.52,
         'boing',
-        pickRandom(TOUCH_LINES.boing)
+        pickRandom(lines.boing)
       );
     });
 
@@ -1749,22 +1780,34 @@ class Live2DStudioApp {
       if (!wasTap || this.obsMode) return;
 
       const hit = this.renderer.hitTestZone(e.clientX, e.clientY);
-      if (!hit) return;
+      if (!hit) {
+        // Double-tap empty stage background to reset camera zoom & pan (especially handy on mobile!)
+        const now = performance.now();
+        if (now - this._lastBgTapTime < 320) {
+          this._lastBgTapTime = 0;
+          this.renderer.resetAlignment();
+          this._showToast(I18N[this.lang]?.resetCamToast || I18N.zh.resetCamToast, 'success');
+        } else {
+          this._lastBgTapTime = now;
+        }
+        return;
+      }
 
+      const lines = I18N[this.lang]?.touchLines || TOUCH_LINES;
       if (this.autoShowActive) this._setAutoShow(false);
       if (hit.zone === 'headpat') {
         this.physics.triggerHeadpat();
         this.audio.playHeadpat();
-        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'headpat', pickRandom(TOUCH_LINES.headpat));
+        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'headpat', pickRandom(lines.headpat));
       } else if (hit.zone === 'cheek_left' || hit.zone === 'cheek_right') {
         const side = hit.zone === 'cheek_left' ? -1 : 1;
         this.physics.triggerCheekPoke(side);
         this.audio.playCheekPoke();
-        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'cheek', pickRandom(TOUCH_LINES.cheek));
+        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'cheek', pickRandom(lines.cheek));
       } else if (hit.zone === 'body_boing') {
         this.physics.triggerBoingJump(1.0);
         this.audio.playBoing();
-        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'boing', pickRandom(TOUCH_LINES.boing));
+        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'boing', pickRandom(lines.boing));
       }
     });
 
@@ -1814,6 +1857,8 @@ class Live2DStudioApp {
     setBar('pmEarR', p.earR, 14);
     setBar('pmTail', p.catTail, 30);
     setBar('pmSkirt', p.skirtSway, 24);
+    setBar('pmHipWave', p.hipSway, 28);
+    setBar('pmBust', p.bustY, 12);
     setBar('pmJelly', p.jellyEyeX + p.jellyEyeY, 8);
     setBar('pmHeadProp', p.headPropBounce, 12);
   }
