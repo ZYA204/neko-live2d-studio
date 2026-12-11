@@ -74,7 +74,7 @@
         </div>
       </div>
 
-      <!-- Right: Mode Badge + Independent Face-Tracking Switch + Right Dock Toggle -->
+      <!-- Right: Mode Badge + Face-Tracking Switch + Language Switch + Right Dock Toggle -->
       <div class="topbar-right">
         <div class="mode-badge" id="modeBadge">
           <span class="status-dot auto" id="modeDot"></span>
@@ -86,6 +86,7 @@
           <span class="ft-switch-text" id="btnFaceTrackTopText">开启面捕</span>
         </button>
 
+        <button class="tool-btn lang-toggle-btn" id="btnLangToggle" type="button" title="切换中文 / English 界面">EN</button>
         <button class="tool-btn icon-only dock-toggle-btn active" id="btnToggleRightDock" title="收起 / 展开右侧调参物理面板" aria-pressed="true">◨</button>
       </div>
     </header>
@@ -404,7 +405,7 @@
               <label class="switch-row highlight">
                 <div>
                   <div class="sw-title">S型脊柱扭腰律动</div>
-                  <div class="sw-sub">腰くねくね · 骨盆与胸腔反相 S 曲线</div>
+                  <div class="sw-sub">骨盆与胸腔反相 S 曲线律动</div>
                 </div>
                 <input type="checkbox" id="chkHipWave" class="toggle-input accent" />
               </label>
@@ -594,7 +595,7 @@
             <!-- Browser Built-in TTS Settings -->
             <div class="tts-subpane active" id="ttsPaneBrowser">
               <div class="field-row">
-                <label for="ttsVoiceSelect">系统音色（仅中文 / 英语）</label>
+                <label for="ttsVoiceSelect" id="lblSysVoice">系统音色（标准普通话 / 英语）</label>
                 <select id="ttsVoiceSelect" class="studio-select"></select>
               </div>
               <div class="slider-stack compact">

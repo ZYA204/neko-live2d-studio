@@ -41,11 +41,12 @@ import {
 } from './ttsEngine.js';
 import { StudioAudioEngine } from './audioEngine.js';
 import { exportCubismPSD } from './psdExporter.js';
+import { I18N } from './i18n.js';
 
 const TOUCH_LINES = {
   headpat: ['摸头好舒服喵～ ♪', '咕噜咕噜… 再摸一下嘛♡', '喵呜～ 乖巧蹭蹭', '头发要被揉乱啦♡'],
   cheek: ['呀！不要戳脸蛋啦 >_<', '软软的吧？不许捏！', '呜呜… 鼓腮警告！', '好痒呀喵～'],
-  boing: ['びょん！弹性满分喵～', '哇啊！吓了一跳啦♪', '轻飘飘跳起来了～', '裙摆飞起来啦！'],
+  boing: ['弹跳！弹性满分喵～', '哇啊！吓了一跳啦♪', '轻飘飘跳起来了～', '裙摆飞起来啦！'],
 };
 
 function pickRandom(list) {
@@ -175,6 +176,7 @@ class Live2DStudioApp {
     this.linkEyes = true;
     this.cleanUI = false;
     this.ttsMode = 'browser';
+    this.lang = 'zh';
     this.leftCollapsed = false;
     this.rightCollapsed = false;
     this.mobileSheet = 'none';
@@ -265,6 +267,10 @@ class Live2DStudioApp {
     if (savedTheme === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark');
       document.getElementById('btnThemeToggle').textContent = '☀';
+    }
+    const savedLang = localStorage.getItem('neko_lang');
+    if (savedLang === 'en' || savedLang === 'zh') {
+      this._applyLanguage(savedLang, false);
     }
     // Restore local-only Cloud TTS API key & URL
     const savedUrl = localStorage.getItem('neko_tts_url');
@@ -681,8 +687,135 @@ class Live2DStudioApp {
     const btn = document.getElementById('btnHipWaveQuick');
     if (btn) btn.classList.toggle('active', !!enabled);
     if (!silent) {
-      this._showToast(enabled ? '已开启 S型脊柱扭腰律动（腰くねくね）〰' : '已关闭 S型律动');
+      this._showToast(enabled ? '已开启 S型脊柱扭腰律动 〰' : '已关闭 S型律动');
     }
+  }
+
+  _applyLanguage(lang, save = true) {
+    const l = lang === 'en' ? 'en' : 'zh';
+    this.lang = l;
+    const t = I18N[l];
+    if (save) localStorage.setItem('neko_lang', l);
+    document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
+
+    const langBtn = document.getElementById('btnLangToggle');
+    if (langBtn) langBtn.textContent = l === 'zh' ? 'EN' : '中文';
+
+    const setText = (sel, txt) => {
+      const el = document.querySelector(sel);
+      if (el && txt !== undefined) el.textContent = txt;
+    };
+
+    setText('.brand-sub', t.brandSub);
+    setText('[data-cam="full"]', t.camFull);
+    setText('[data-cam="half"]', t.camHalf);
+    setText('[data-cam="face"]', t.camFace);
+    setText('[data-bg="studio"]', t.bgStudio);
+    setText('[data-bg="grid"]', t.bgGrid);
+    setText('[data-bg="checker"]', t.bgChecker);
+    setText('[data-bg="greenscreen"]', t.bgGreen);
+    setText('#btnUploadBg', t.bgUpload);
+
+    const setBtnWithIco = (id, ico, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = `<span class="ico">${ico}</span> ${txt}`;
+    };
+    setBtnWithIco('btnToggleWire', '⊞', t.wireframe);
+    setBtnWithIco('btnTogglePivot', '◎', t.pivots);
+    setBtnWithIco('btnAlignAll', '⌖', t.align);
+    setBtnWithIco('btnSnapshot', '⤓', t.snapshot);
+    setBtnWithIco('btnDesktopPip', '❐', t.pip);
+
+    setText('#btnFaceTrackTopText', this.faceTracker?.active ? t.faceTrackOff : t.faceTrackOn);
+    setText('#modeLabel', this.faceTracker?.active ? t.modeLive : this.physics?.options.autonomous ? t.modeAuto : t.modeManual);
+
+    const setStagePill = (id, ico, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = `<span class="ad-ico">${ico}</span><span class="ad-txt">${txt}</span>`;
+    };
+    setStagePill('btnAutoShow', this.autoShowActive ? '■' : '▶', this.autoShowActive ? t.autoShowStop : t.autoShow);
+    setStagePill('btnHipWaveQuick', '〰', t.hipWave);
+    setStagePill('btnBoingQuick', '⤴', t.boing);
+    setStagePill('btnBgmToggle', this.audio?.bgmPlaying ? '♫' : '♪', this.audio?.bgmPlaying ? t.musicOn : t.music);
+    setStagePill('btnParticlesToggle', '✨', t.particles);
+    setStagePill('btnExportPsd', '⤓', t.exportPsd);
+    setText('#stageHudBl span', t.stageHint);
+    setText('#btnRestoreUI', t.restoreUi);
+
+    // Left dock headings & dynamic buttons
+    const leftCards = document.querySelectorAll('#leftPaneWardrobe .panel-card .panel-head h2');
+    if (leftCards[0]) leftCards[0].textContent = t.secExpr;
+    if (leftCards[1]) leftCards[1].textContent = t.secMotion;
+    if (leftCards[2]) leftCards[2].innerHTML = `${t.secStocking} <span class="badge-pill soft">Shader</span>`;
+    if (leftCards[3]) leftCards[3].textContent = t.secHeadtop;
+    if (leftCards[4]) leftCards[4].textContent = t.secProps;
+    setText('#btnStopMotion', t.btnStop);
+    setText('#btnClearProps', t.btnClearProps);
+
+    document.querySelectorAll('.expr-btn').forEach((b) => {
+      const name = t.exprNames[b.dataset.preset];
+      const sp = b.querySelector('span:last-child');
+      if (name && sp) sp.textContent = name;
+    });
+    document.querySelectorAll('.motion-btn').forEach((b) => {
+      const name = t.motionNames[b.dataset.motion];
+      const sp = b.querySelector('span:last-child');
+      if (name && sp) sp.textContent = name;
+    });
+    document.querySelectorAll('#stockingGrid .cos-btn').forEach((b) => {
+      const name = t.stockingNames[Number(b.dataset.stocking)];
+      if (name) b.textContent = name;
+    });
+    document.querySelectorAll('#headtopGrid .cos-btn').forEach((b) => {
+      const name = t.headtopNames[b.dataset.headtop];
+      const sp = b.querySelector('span:last-child');
+      if (name && sp) sp.textContent = name;
+    });
+    document.querySelectorAll('#propGrid .prop-btn').forEach((b) => {
+      const name = t.propNames[b.dataset.prop];
+      const sp = b.querySelector('span:last-child');
+      if (name && sp) sp.textContent = name;
+    });
+
+    // Right dock tabs & headers
+    setText('[data-right-tab="params"]', t.tabParams);
+    setText('[data-right-tab="physics"]', t.tabPhysics);
+    setText('[data-right-tab="tracking"]', t.tabTracking);
+    setText('[data-right-tab="tts"]', t.tabTts);
+
+    const paramHeads = document.querySelectorAll('#rightPaneParams .panel-head h2');
+    if (paramHeads[0]) paramHeads[0].textContent = t.secHeadBody;
+    if (paramHeads[1]) paramHeads[1].textContent = t.secEyes;
+    if (paramHeads[2]) paramHeads[2].textContent = t.secFace;
+    document.querySelectorAll('[data-reset-group]').forEach((b) => { b.textContent = t.btnReset; });
+    setText('#btnResetAllParams', t.btnResetAll);
+    setText('#btnManualBlink', t.btnBlink);
+
+    const phyHeads = document.querySelectorAll('#rightPanePhysics .panel-head h2');
+    if (phyHeads[0]) phyHeads[0].textContent = t.secPhysics;
+    if (phyHeads[1]) phyHeads[1].textContent = t.secTelemetry;
+    setText('#btnBreezeToggle', t.btnBreeze);
+    setText('#btnResetPhysics', t.btnResetPhy);
+
+    const trackHeads = document.querySelectorAll('#rightPaneTracking .panel-head h2');
+    if (trackHeads[0]) trackHeads[0].textContent = t.secDualMode;
+    if (trackHeads[1]) trackHeads[1].textContent = t.secObs;
+    setText('#btnCalibrate', t.btnCalibrate);
+    setText('#btnPrivacyMode', t.btnPrivacy);
+    setText('#btnCopyObsLink', t.btnCopyObs);
+
+    setText('#rightPaneTts .panel-head h2', t.secTts);
+    setText('#btnTtsSpeak', t.btnSpeak);
+    setText('#btnTtsStop', t.btnTtsStop);
+    setText('[data-tts-mode="browser"]', t.ttsBrowser);
+    setText('[data-tts-mode="cloud"]', t.ttsCloud);
+    setText('#lblSysVoice', t.lblSysVoice);
+
+    // Mobile bottom nav
+    setText('[data-mobile-sheet="left"] .mn-lbl', t.mobStyle);
+    setText('[data-mobile-sheet="right"] .mn-lbl', t.mobParams);
+    setText('#btnMobileAutoShow .mn-lbl', this.autoShowActive ? t.autoShowStop : t.mobDemo);
+    setText('[data-mobile-sheet="none"] .mn-lbl', t.mobStage);
   }
 
   _setLeftDockCollapsed(collapsed) {
@@ -1040,13 +1173,13 @@ class Live2DStudioApp {
       sel.appendChild(grp);
     };
 
-    addGroup('中文音色 (Chinese)', zhVoices);
-    addGroup('英语音色 (English)', enVoices);
+    addGroup('标准普通话 (Mandarin)', zhVoices);
+    addGroup('标准英语 (English)', enVoices);
 
     if (!zhVoices.length && !enVoices.length) {
       const opt = document.createElement('option');
       opt.value = '';
-      opt.textContent = '未检测到中文/英语系统音色';
+      opt.textContent = '未检测到标准普通话/英语系统音色';
       sel.appendChild(opt);
     }
   }
@@ -1256,6 +1389,13 @@ class Live2DStudioApp {
         e.preventDefault();
         document.getElementById('btnRedo').click();
       }
+    });
+
+    // Topbar Language Toggle (中文 / EN)
+    document.getElementById('btnLangToggle')?.addEventListener('click', () => {
+      const next = this.lang === 'zh' ? 'en' : 'zh';
+      this._applyLanguage(next, true);
+      this._showToast(next === 'en' ? 'Switched UI to English' : '已切换为中文界面');
     });
 
     // Topbar Panel Collapse Toggles (Desktop Big-Stage Mode)

@@ -67,10 +67,15 @@ export class TTSSpeechEngine {
     const load = () => {
       const list = window.speechSynthesis.getVoices() || [];
       if (list.length > 0) {
-        // Strictly keep ONLY Chinese (zh*) and English (en*) voices!
+        // Strictly keep ONLY Standard Mandarin Chinese (zh-CN) & Standard English (en-US / en-GB), NO regional dialects/accents!
+        const dialectRe = /(liaoning|shaanxi|sichuan|henan|shandong|cantonese|dongbei|taiwan|hong\s*kong|yue|wuu|hakka|东北|陕西|四川|河南|山东|粤语|台湾|香港|方言|闽南)/i;
         const zhEnOnly = list.filter((v) => {
-          const lang = (v.lang || '').toLowerCase();
-          return lang.startsWith('zh') || lang.startsWith('en');
+          const lang = (v.lang || '').toLowerCase().replace('_', '-');
+          const meta = `${v.name || ''} ${v.voiceURI || ''} ${lang}`;
+          if (dialectRe.test(meta)) return false;
+          const isStdZh = lang === 'zh-cn' || lang === 'zh' || lang === 'zh-hans' || lang === 'zh-hans-cn';
+          const isStdEn = lang === 'en-us' || lang === 'en-gb' || lang === 'en';
+          return isStdZh || isStdEn;
         });
         this.voices = zhEnOnly.sort((a, b) => {
           const score = (v) => {
