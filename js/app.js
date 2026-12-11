@@ -26,6 +26,7 @@ import {
   BASE_PARAMS,
   EXPRESSION_PRESETS,
   EXPRESSION_LIST,
+  MOTION_LIST,
   Live2DPhysicsEngine,
 } from './physics.js';
 import {
@@ -38,6 +39,18 @@ import {
   SAMPLE_PHRASES,
   TTSSpeechEngine,
 } from './ttsEngine.js';
+import { StudioAudioEngine } from './audioEngine.js';
+import { exportCubismPSD } from './psdExporter.js';
+
+const TOUCH_LINES = {
+  headpat: ['摸头好舒服喵～ ♪', '咕噜咕噜… 再摸一下嘛♡', '喵呜～ 乖巧蹭蹭', '头发要被揉乱啦♡'],
+  cheek: ['呀！不要戳脸蛋啦 >_<', '软软的吧？不许捏！', '呜呜… 鼓腮警告！', '好痒呀喵～'],
+  boing: ['びょん！弹性满分喵～', '哇啊！吓了一跳啦♪', '轻飘飘跳起来了～', '裙摆飞起来啦！'],
+};
+
+function pickRandom(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 // 14-Layer Fine-Split Transparent RGBA Manifest (GitHub Pages static fallback)
 const DEFAULT_LAYER_MANIFEST = [
@@ -155,20 +168,32 @@ class Live2DStudioApp {
 
     this.renderer = new Live2DWebGLRenderer(this.canvas, this.pivotCanvas);
     this.physics = new Live2DPhysicsEngine();
+    this.audio = new StudioAudioEngine();
 
     this.keySettings = { ...DEFAULT_KEY_SETTINGS };
     this.layers = [];
     this.linkEyes = true;
     this.cleanUI = false;
     this.ttsMode = 'browser';
+    this.leftCollapsed = false;
+    this.rightCollapsed = false;
+    this.mobileSheet = 'none';
+    this.autoShowActive = false;
+    this.autoShowTime = 0;
+    this._autoShowStage = -1;
+    this._exportingPsd = false;
 
-    // URL OBS mode detection (?obs=1)
+    // URL OBS mode (?obs=1) & Automated 20s Demo Video Recorder (?recordDemo=1)
     const urlParams = new URLSearchParams(window.location.search);
     this.obsMode = urlParams.get('obs') === '1' || urlParams.get('obs') === 'true';
+    this.recordDemoMode = urlParams.get('recordDemo') === '1';
+    this._onFrameRendered = null;
 
-    // Pointer drag pan
+    // Pointer drag pan vs click-to-touch interaction
     this.dragging = false;
     this.lastPointer = { x: 0, y: 0 };
+    this.pointerDownPos = { x: 0, y: 0 };
+    this.pointerMovedDist = 0;
 
     // FPS telemetry
     this.fpsAcc = { frames: 0, lastReport: performance.now(), fps: 60 };
@@ -264,11 +289,38 @@ class Live2DStudioApp {
       btn.className = `expr-btn${preset.id === 'idle' ? ' active' : ''}`;
       btn.dataset.preset = preset.id;
       btn.innerHTML = `<span class="e-ico">${preset.icon}</span><span>${preset.name}</span>`;
-      btn.addEventListener('click', () => this._setPreset(preset.id));
+      btn.addEventListener('click', () => {
+        if (this.autoShowActive) this._setAutoShow(false);
+        this._setPreset(preset.id);
+        if (!this.recordDemoMode) this.audio.playClick();
+      });
       exprGrid.appendChild(btn);
     }
 
-    // 2. 7 Original Stocking Styles (WebGL2 Shader!)
+    // 1b. One-Click Animated Motion Buttons
+    const motionGrid = document.getElementById('motionGrid');
+    if (motionGrid) {
+      motionGrid.innerHTML = '';
+      for (const m of MOTION_LIST) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'motion-btn';
+        btn.dataset.motion = m.id;
+        btn.innerHTML = `<span class="m-ico">${m.icon}</span><span>${m.name}</span>`;
+        btn.addEventListener('click', () => {
+          if (this.autoShowActive) this._setAutoShow(false);
+          const started = this.physics.playMotion(m.id);
+          this._syncMotionButtons();
+          if (!this.recordDemoMode) this.audio.playClick();
+          if (started && m.id === 'sway') {
+            this._showToast('已开启节拍摇摆循环 ♪（再次点击或点停止退出）');
+          }
+        });
+        motionGrid.appendChild(btn);
+      }
+    }
+
+    // 2. 7 Stocking Styles (WebGL2 Shader!)
     const stockingGrid = document.getElementById('stockingGrid');
     stockingGrid.innerHTML = '';
     for (const st of STOCKING_STYLES) {
@@ -279,8 +331,10 @@ class Live2DStudioApp {
       btn.title = st.desc;
       btn.textContent = st.name;
       btn.addEventListener('click', () => {
+        if (this.autoShowActive) this._setAutoShow(false);
         this.renderer.stockingShaderId = st.shaderId;
         stockingGrid.querySelectorAll('.cos-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        if (!this.recordDemoMode) this.audio.playClick();
         // Auto-frame full-body gently if zoomed on face so user immediately sees the new stockings!
         if (this.renderer.cameraPreset === 'face') {
           this._setCameraView('full');
@@ -290,7 +344,7 @@ class Live2DStudioApp {
       stockingGrid.appendChild(btn);
     }
 
-    // 3. 7 Original Fun Headtop / Hairstyles
+    // 3. 7 Fun Headtop / Hairstyles
     const headtopGrid = document.getElementById('headtopGrid');
     headtopGrid.innerHTML = '';
     for (const ht of HEADTOP_STYLES) {
@@ -300,14 +354,16 @@ class Live2DStudioApp {
       btn.dataset.headtop = ht.id;
       btn.innerHTML = `<span>${ht.icon}</span><span>${ht.name}</span>`;
       btn.addEventListener('click', () => {
+        if (this.autoShowActive) this._setAutoShow(false);
         this.renderer.headtopStyle = ht.id;
         headtopGrid.querySelectorAll('.cos-btn').forEach((b) => b.classList.toggle('active', b === btn));
         this.physics.springs.headPropBounce.impulse(-16);
+        if (!this.recordDemoMode) this.audio.playClick();
       });
       headtopGrid.appendChild(btn);
     }
 
-    // 4. 6 Original Multi-Toggle Mood Props
+    // 4. 6 Multi-Toggle Mood Props
     const propGrid = document.getElementById('propGrid');
     propGrid.innerHTML = '';
     for (const prop of MOOD_PROPS) {
@@ -320,6 +376,7 @@ class Live2DStudioApp {
         const next = !this.renderer.activeProps[prop.id];
         this.renderer.activeProps[prop.id] = next;
         btn.classList.toggle('active', next);
+        if (!this.recordDemoMode) this.audio.playClick();
       });
       propGrid.appendChild(btn);
     }
@@ -453,6 +510,9 @@ class Live2DStudioApp {
 
     if (this.layers.length > 0) {
       this._showToast(`WebGL2 引擎就绪（${Math.round(performance.now() - tStart)}ms）`, 'success');
+      if (this.recordDemoMode) {
+        setTimeout(() => this._runAutoDemoRecording(), 350);
+      }
     } else {
       this._showToast('未能自动加载 ./layers/ 资源，请检查目录文件', 'error');
     }
@@ -596,6 +656,262 @@ class Live2DStudioApp {
     this.renderer.setCameraPreset(cam);
     document.querySelectorAll('[data-cam]').forEach((b) => b.classList.toggle('active', b.dataset.cam === cam));
     document.getElementById('hudCam').textContent = CAMERA_PRESETS[cam]?.label || cam;
+  }
+
+  _syncMotionButtons() {
+    const activeId = this.physics.activeMotion?.id || '';
+    document.querySelectorAll('.motion-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.motion === activeId);
+    });
+  }
+
+  _syncCosmeticButtons() {
+    document.querySelectorAll('#stockingGrid .cos-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.stocking) === this.renderer.stockingShaderId);
+    });
+    document.querySelectorAll('#headtopGrid .cos-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.headtop === this.renderer.headtopStyle);
+    });
+  }
+
+  _setHipWave(enabled, silent = false) {
+    this.physics.options.hipWave = !!enabled;
+    const chk = document.getElementById('chkHipWave');
+    if (chk) chk.checked = !!enabled;
+    const btn = document.getElementById('btnHipWaveQuick');
+    if (btn) btn.classList.toggle('active', !!enabled);
+    if (!silent) {
+      this._showToast(enabled ? '已开启 S型脊柱扭腰律动（腰くねくね）〰' : '已关闭 S型律动');
+    }
+  }
+
+  _setLeftDockCollapsed(collapsed) {
+    this.leftCollapsed = !!collapsed;
+    document.getElementById('dockLeft')?.classList.toggle('collapsed', this.leftCollapsed);
+    this.studioShell.classList.toggle('left-collapsed', this.leftCollapsed);
+    const btn = document.getElementById('btnToggleLeftDock');
+    if (btn) {
+      btn.classList.toggle('active', !this.leftCollapsed);
+      btn.setAttribute('aria-pressed', String(!this.leftCollapsed));
+    }
+  }
+
+  _setRightDockCollapsed(collapsed) {
+    this.rightCollapsed = !!collapsed;
+    document.getElementById('dockRight')?.classList.toggle('collapsed', this.rightCollapsed);
+    this.studioShell.classList.toggle('right-collapsed', this.rightCollapsed);
+    const btn = document.getElementById('btnToggleRightDock');
+    if (btn) {
+      btn.classList.toggle('active', !this.rightCollapsed);
+      btn.setAttribute('aria-pressed', String(!this.rightCollapsed));
+    }
+  }
+
+  _setMobileSheet(sheet) {
+    const target = sheet === this.mobileSheet && sheet !== 'none' ? 'none' : sheet;
+    this.mobileSheet = target;
+    document.getElementById('dockLeft')?.classList.toggle('mobile-open', target === 'left');
+    document.getElementById('dockRight')?.classList.toggle('mobile-open', target === 'right');
+    this.studioShell.classList.toggle('mobile-sheet-open', target !== 'none');
+    document.querySelectorAll('[data-mobile-sheet]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mobileSheet === target);
+    });
+  }
+
+  _setAutoShow(enabled) {
+    this.autoShowActive = !!enabled;
+    this.autoShowTime = 0;
+    this._autoShowStage = -1;
+
+    const deskBtn = document.getElementById('btnAutoShow');
+    if (deskBtn) {
+      deskBtn.classList.toggle('active', this.autoShowActive);
+      deskBtn.innerHTML = this.autoShowActive
+        ? '<span class="ad-ico">■</span><span class="ad-txt">停止演示</span>'
+        : '<span class="ad-ico">▶</span><span class="ad-txt">自动演示</span>';
+    }
+    const mobBtn = document.getElementById('btnMobileAutoShow');
+    if (mobBtn) {
+      mobBtn.classList.toggle('active', this.autoShowActive);
+      const ico = mobBtn.querySelector('.mn-ico');
+      const lbl = mobBtn.querySelector('.mn-lbl');
+      if (ico) ico.textContent = this.autoShowActive ? '■' : '▶';
+      if (lbl) lbl.textContent = this.autoShowActive ? '停止演示' : '自动演示';
+    }
+
+    if (this.autoShowActive) {
+      if (this.mobileSheet !== 'none') this._setMobileSheet('none');
+      this.physics.stopMotion();
+      this._syncMotionButtons();
+      this._showToast('已开启全功能自动演示（点击角色或任意表情可随时接管）', 'success');
+    } else {
+      this._setHipWave(false, true);
+      this.renderer.showWireframe = false;
+      this.renderer.showPivots = false;
+      document.getElementById('btnToggleWire')?.classList.remove('active');
+      document.getElementById('btnTogglePivot')?.classList.remove('active');
+      this.physics.options.breezeBoost = false;
+      document.getElementById('btnBreezeToggle')?.classList.remove('active');
+      this._setPreset('idle');
+    }
+  }
+
+  _stepAutoShow(dt) {
+    if (!this.autoShowActive) return;
+    const CYCLE = 22.0;
+    this.autoShowTime = (this.autoShowTime + dt) % CYCLE;
+    const t = this.autoShowTime;
+    const rect = this.canvas.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.45;
+
+    const enterStage = (id, fn) => {
+      if (this._autoShowStage !== id) {
+        this._autoShowStage = id;
+        fn();
+      }
+    };
+
+    if (t < 4.5) {
+      enterStage(0, () => {
+        this.renderer.showWireframe = false;
+        this.renderer.showPivots = false;
+        document.getElementById('btnToggleWire')?.classList.remove('active');
+        document.getElementById('btnTogglePivot')?.classList.remove('active');
+        this.renderer.stockingShaderId = 0;
+        this.renderer.headtopStyle = 'none';
+        this._syncCosmeticButtons();
+        this._setCameraView('full');
+        this._setPreset('idle');
+        this._setHipWave(true, true);
+      });
+      const p = t / 4.5;
+      this.physics.setUserParam('angleX', Math.sin(p * Math.PI * 2) * 24);
+      this.physics.setUserParam('angleY', Math.sin(p * Math.PI * 4) * 10);
+      this.physics.setUserParam('angleZ', Math.sin(p * Math.PI * 2) * 7);
+    } else if (t < 8.5) {
+      enterStage(1, () => {
+        this._setHipWave(false, true);
+        this._setCameraView('half');
+        this._setPreset('smile');
+        this.physics.playMotion('wave');
+        this._syncMotionButtons();
+      });
+      if (t >= 6.4) {
+        enterStage(2, () => {
+          this._setPreset('starry');
+          this.physics.triggerBoingJump(0.85);
+          this.renderer.spawnTouchBurst(cx, cy - rect.height * 0.12, 'headpat', '星芒闪耀喵～ ✨');
+        });
+      }
+    } else if (t < 13.0) {
+      enterStage(3, () => {
+        this.physics.stopMotion();
+        this._syncMotionButtons();
+        this._setCameraView('full');
+        this._setPreset('wink');
+        this._setHipWave(true, true);
+        this.renderer.stockingShaderId = 1;
+        this.renderer.headtopStyle = 'mini_hat';
+        this._syncCosmeticButtons();
+        this.physics.springs.headPropBounce.impulse(-18);
+      });
+      if (t >= 10.0 && t < 11.5) {
+        enterStage(4, () => {
+          this.renderer.stockingShaderId = 4;
+          this.renderer.headtopStyle = 'cyber_ears';
+          this._syncCosmeticButtons();
+          this.physics.triggerBoingJump(0.95);
+          this.renderer.spawnTouchBurst(cx, cy, 'boing', '蕾丝黑丝 + 霓虹耳机 ♪');
+        });
+      } else if (t >= 11.5) {
+        enterStage(5, () => {
+          this.renderer.stockingShaderId = 5;
+          this.renderer.headtopStyle = 'devil_halo';
+          this._syncCosmeticButtons();
+          this.physics.springs.headPropBounce.impulse(-16);
+        });
+      }
+    } else if (t < 17.5) {
+      enterStage(6, () => {
+        this._setHipWave(false, true);
+        this._setCameraView('face');
+        this._setPreset('cry');
+      });
+      if (t >= 14.6 && t < 16.0) {
+        enterStage(7, () => this._setPreset('smug'));
+      } else if (t >= 16.0) {
+        enterStage(8, () => {
+          this._setPreset('pout');
+          this.renderer.spawnTouchBurst(cx + 35, cy, 'cheek', '鼓腮卖萌中 >_<');
+        });
+      }
+    } else if (t < 20.5) {
+      enterStage(9, () => {
+        this._setCameraView('full');
+        this._setPreset('idle');
+        this.renderer.stockingShaderId = 0;
+        this.renderer.headtopStyle = 'none';
+        this._syncCosmeticButtons();
+        this.renderer.showWireframe = true;
+        this.renderer.showPivots = true;
+        document.getElementById('btnToggleWire')?.classList.add('active');
+        document.getElementById('btnTogglePivot')?.classList.add('active');
+        this.physics.options.breezeBoost = true;
+        document.getElementById('btnBreezeToggle')?.classList.add('active');
+      });
+      const w = t - 17.5;
+      this.physics.setUserParam('angleX', Math.sin(w * 2.4) * 22);
+      this.physics.setUserParam('armSwing', Math.sin(w * 2.8) * 0.72);
+    } else {
+      enterStage(10, () => {
+        this.renderer.showWireframe = false;
+        this.renderer.showPivots = false;
+        document.getElementById('btnToggleWire')?.classList.remove('active');
+        document.getElementById('btnTogglePivot')?.classList.remove('active');
+        this.physics.options.breezeBoost = false;
+        document.getElementById('btnBreezeToggle')?.classList.remove('active');
+        this._setCameraView('half');
+        this._setPreset('love');
+        this.physics.triggerHeadpat();
+        this.renderer.spawnTouchBurst(cx, cy - rect.height * 0.2, 'headpat', '摸摸头好开心喵♡');
+      });
+    }
+  }
+
+  async _handleExportPsd() {
+    if (this._exportingPsd) return;
+    if (!this.layers.length) {
+      this._showToast('图层尚未加载完成，请稍候再导出 PSD', 'error');
+      return;
+    }
+    this._exportingPsd = true;
+    const btn = document.getElementById('btnExportPsd');
+    if (btn) btn.disabled = true;
+
+    try {
+      this._setLoading(true, '正在打包 Live2D Cubism 标准 PSD...', '准备 14 层透明分组...', 4);
+      const blob = await exportCubismPSD(this.layers, (pct, msg) => {
+        this._setLoading(true, '正在打包 Live2D Cubism 标准 PSD...', msg, pct);
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'NEKO_Live2D_14Layers.psd';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      const mb = (blob.size / (1024 * 1024)).toFixed(2);
+      this._showToast(`已导出 14 层 Cubism 标准分组 PSD（${mb} MB）`, 'success');
+    } catch (err) {
+      console.error('[PSD Export]', err);
+      this._showToast(`PSD 导出失败: ${err.message}`, 'error');
+    } finally {
+      this._setLoading(false);
+      this._exportingPsd = false;
+      if (btn) btn.disabled = false;
+    }
   }
 
   /* ---------- Face Tracking, Calibration & Privacy Mode ---------- */
@@ -942,6 +1258,73 @@ class Live2DStudioApp {
       }
     });
 
+    // Topbar Panel Collapse Toggles (Desktop Big-Stage Mode)
+    document.getElementById('btnToggleLeftDock')?.addEventListener('click', () => {
+      this._setLeftDockCollapsed(!this.leftCollapsed);
+    });
+    document.getElementById('btnToggleRightDock')?.addEventListener('click', () => {
+      this._setRightDockCollapsed(!this.rightCollapsed);
+    });
+
+    // Mobile Bottom Navigation Sheet Switchers
+    document.querySelectorAll('[data-mobile-sheet]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._setMobileSheet(btn.dataset.mobileSheet);
+      });
+    });
+    document.getElementById('btnMobileAutoShow')?.addEventListener('click', () => {
+      this._setAutoShow(!this.autoShowActive);
+    });
+
+    // Quick Stage Action Dock (Auto Show, S-Curve Hip Wave, Boing Jump, Music-Box BGM, Particles, Cubism PSD)
+    document.getElementById('btnAutoShow')?.addEventListener('click', () => {
+      this._setAutoShow(!this.autoShowActive);
+    });
+
+    document.getElementById('btnHipWaveQuick')?.addEventListener('click', () => {
+      this._setHipWave(!this.physics.options.hipWave);
+      if (!this.recordDemoMode) this.audio.playClick();
+    });
+
+    document.getElementById('btnBoingQuick')?.addEventListener('click', () => {
+      if (this.autoShowActive) this._setAutoShow(false);
+      this.physics.triggerBoingJump(1.08);
+      this.audio.playBoing();
+      const rect = this.canvas.getBoundingClientRect();
+      this.renderer.spawnTouchBurst(
+        rect.left + rect.width * 0.5,
+        rect.top + rect.height * 0.52,
+        'boing',
+        pickRandom(TOUCH_LINES.boing)
+      );
+    });
+
+    const btnBgm = document.getElementById('btnBgmToggle');
+    btnBgm?.addEventListener('click', () => {
+      const playing = this.audio.toggleBgm();
+      btnBgm.classList.toggle('active', playing);
+      btnBgm.innerHTML = playing
+        ? '<span class="ad-ico">♫</span><span class="ad-txt">播放中</span>'
+        : '<span class="ad-ico">♪</span><span class="ad-txt">音乐</span>';
+      this._showToast(playing ? '已开启治愈八音盒氛围音乐 ♫' : '已暂停背景音乐');
+    });
+
+    const btnParticles = document.getElementById('btnParticlesToggle');
+    btnParticles?.addEventListener('click', () => {
+      this.renderer.showParticles = !this.renderer.showParticles;
+      btnParticles.classList.toggle('active', this.renderer.showParticles);
+      if (!this.recordDemoMode) this.audio.playClick();
+    });
+
+    document.getElementById('btnExportPsd')?.addEventListener('click', () => {
+      this._handleExportPsd();
+    });
+
+    document.getElementById('btnStopMotion')?.addEventListener('click', () => {
+      this.physics.stopMotion();
+      this._syncMotionButtons();
+    });
+
     // Left Wardrobe Quick Buttons
     const btnBreeze = document.getElementById('btnBreezeToggle');
     btnBreeze.addEventListener('click', () => {
@@ -1018,23 +1401,33 @@ class Live2DStudioApp {
       });
     });
 
-    // Right Tab 2: Physics Controls
+    // Right Tab 2: Physics, S-Curve Hip Wave & Audio Controls
     document.getElementById('chkNaturalBreath').addEventListener('change', (e) => {
       this.physics.options.naturalBreath = e.target.checked;
     });
     document.getElementById('chkAutoBlink').addEventListener('change', (e) => {
       this.physics.options.autoBlink = e.target.checked;
     });
+    document.getElementById('chkHipWave')?.addEventListener('change', (e) => {
+      this._setHipWave(e.target.checked);
+    });
+    document.getElementById('chkSfx')?.addEventListener('change', (e) => {
+      this.audio.setSfxEnabled(e.target.checked);
+    });
 
     const bindPhySlider = (id, outId, optKey, fmt = (v) => v.toFixed(2)) => {
       const el = document.getElementById(id);
       const out = document.getElementById(outId);
+      if (!el || !out) return;
       el.addEventListener('input', () => {
         const v = Number(el.value);
         this.physics.options[optKey] = v;
         out.textContent = fmt(v);
       });
     };
+    bindPhySlider('sliderHipAmp', 'valHipAmp', 'hipWaveAmp');
+    bindPhySlider('sliderHipSpeed', 'valHipSpeed', 'hipWaveSpeed', (v) => `${v.toFixed(2)}x`);
+    bindPhySlider('sliderPhyBust', 'valPhyBust', 'bustElasticity');
     bindPhySlider('sliderPhyJelly', 'valPhyJelly', 'jellyEye');
     bindPhySlider('sliderPhyHair', 'valPhyHair', 'hairElasticity');
     bindPhySlider('sliderPhySkirt', 'valPhySkirt', 'clothSkirt');
@@ -1044,29 +1437,39 @@ class Live2DStudioApp {
     bindPhySlider('sliderPhyBreathRate', 'valPhyBreathRate', 'breathRate', (v) => `${v.toFixed(2)}x`);
     bindPhySlider('sliderPhyBlinkInt', 'valPhyBlinkInt', 'blinkInterval', (v) => `${v.toFixed(2)}s`);
 
+    const sliderBgmVol = document.getElementById('sliderBgmVol');
+    sliderBgmVol?.addEventListener('input', () => {
+      const v = Number(sliderBgmVol.value);
+      this.audio.setBgmVolume(v);
+      const out = document.getElementById('valBgmVol');
+      if (out) out.textContent = `${Math.round(v * 100)}%`;
+    });
+
     document.getElementById('btnResetPhysics').addEventListener('click', () => {
       this.physics.resetPhysicsOptions();
       document.getElementById('chkNaturalBreath').checked = true;
       document.getElementById('chkAutoBlink').checked = true;
+      this._setHipWave(false, true);
       document.getElementById('btnBreezeToggle').classList.remove('active');
-      document.getElementById('sliderPhyJelly').value = 1.15;
-      document.getElementById('valPhyJelly').textContent = '1.15';
-      document.getElementById('sliderPhyHair').value = 1.0;
-      document.getElementById('valPhyHair').textContent = '1.00';
-      document.getElementById('sliderPhySkirt').value = 1.15;
-      document.getElementById('valPhySkirt').textContent = '1.15';
-      document.getElementById('sliderPhyAcc').value = 1.1;
-      document.getElementById('valPhyAcc').textContent = '1.10';
-      document.getElementById('sliderPhyEar').value = 1.05;
-      document.getElementById('valPhyEar').textContent = '1.05';
-      document.getElementById('sliderPhyDamp').value = 0.85;
-      document.getElementById('valPhyDamp').textContent = '0.85';
-      document.getElementById('sliderPhyBreathRate').value = 1.0;
-      document.getElementById('valPhyBreathRate').textContent = '1.00x';
-      document.getElementById('sliderPhyBlinkInt').value = 3.4;
-      document.getElementById('valPhyBlinkInt').textContent = '3.40s';
+      const setVal = (id, outId, val, txt) => {
+        const el = document.getElementById(id);
+        const out = document.getElementById(outId);
+        if (el) el.value = val;
+        if (out) out.textContent = txt;
+      };
+      setVal('sliderHipAmp', 'valHipAmp', 1.0, '1.00');
+      setVal('sliderHipSpeed', 'valHipSpeed', 1.0, '1.00x');
+      setVal('sliderPhyBust', 'valPhyBust', 0.75, '0.75');
+      setVal('sliderPhyJelly', 'valPhyJelly', 1.15, '1.15');
+      setVal('sliderPhyHair', 'valPhyHair', 1.05, '1.05');
+      setVal('sliderPhySkirt', 'valPhySkirt', 1.2, '1.20');
+      setVal('sliderPhyAcc', 'valPhyAcc', 1.15, '1.15');
+      setVal('sliderPhyEar', 'valPhyEar', 1.1, '1.10');
+      setVal('sliderPhyDamp', 'valPhyDamp', 0.85, '0.85');
+      setVal('sliderPhyBreathRate', 'valPhyBreathRate', 1.0, '1.00x');
+      setVal('sliderPhyBlinkInt', 'valPhyBlinkInt', 3.4, '3.40s');
       this._syncSlidersFromUserParams();
-      this._showToast('已重置全部物理参数');
+      this._showToast('已重置全部物理与律动参数');
     });
 
     // Right Tab 3: Dual Mode, Face Tracking, Calibration, Privacy & OBS
@@ -1168,11 +1571,13 @@ class Live2DStudioApp {
       });
     });
 
-    // Stage Mouse Gaze, Drag Pan, Wheel Zoom & File Drag-Drop
+    // Stage Mouse Gaze, Direct Touch Interaction (Headpat / Cheek Poke / Boing Jump), Drag Pan, Wheel Zoom & File Drag-Drop
     this.stageWrap.addEventListener('pointerdown', (e) => {
       if (e.target !== this.canvas) return;
       this.dragging = true;
       this.lastPointer = { x: e.clientX, y: e.clientY };
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      this.pointerMovedDist = 0;
       this.canvas.setPointerCapture(e.pointerId);
     });
 
@@ -1183,20 +1588,53 @@ class Live2DStudioApp {
       this.physics.setMouseNormalized(nx, ny, true);
 
       if (this.dragging) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const dx = (e.clientX - this.lastPointer.x) * dpr;
-        const dy = (e.clientY - this.lastPointer.y) * dpr;
+        const dxCss = e.clientX - this.lastPointer.x;
+        const dyCss = e.clientY - this.lastPointer.y;
+        this.pointerMovedDist += Math.hypot(dxCss, dyCss);
         this.lastPointer = { x: e.clientX, y: e.clientY };
-        this.renderer.panBy(dx, dy);
+        // Wait for > 5px movement before panning so quick taps stay crisp!
+        if (this.pointerMovedDist > 5) {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          this.renderer.panBy(dxCss * dpr, dyCss * dpr);
+        }
+      } else if (e.target === this.canvas) {
+        const hit = this.renderer.hitTestZone(e.clientX, e.clientY);
+        this.stageWrap.style.cursor = hit ? 'pointer' : 'grab';
       }
     });
 
-    this.stageWrap.addEventListener('pointerup', () => {
+    this.stageWrap.addEventListener('pointerup', (e) => {
+      const wasTap = this.dragging && this.pointerMovedDist < 7 && e.target === this.canvas;
+      this.dragging = false;
+      if (!wasTap || this.obsMode) return;
+
+      const hit = this.renderer.hitTestZone(e.clientX, e.clientY);
+      if (!hit) return;
+
+      if (this.autoShowActive) this._setAutoShow(false);
+      if (hit.zone === 'headpat') {
+        this.physics.triggerHeadpat();
+        this.audio.playHeadpat();
+        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'headpat', pickRandom(TOUCH_LINES.headpat));
+      } else if (hit.zone === 'cheek_left' || hit.zone === 'cheek_right') {
+        const side = hit.zone === 'cheek_left' ? -1 : 1;
+        this.physics.triggerCheekPoke(side);
+        this.audio.playCheekPoke();
+        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'cheek', pickRandom(TOUCH_LINES.cheek));
+      } else if (hit.zone === 'body_boing') {
+        this.physics.triggerBoingJump(1.0);
+        this.audio.playBoing();
+        this.renderer.spawnTouchBurst(e.clientX, e.clientY, 'boing', pickRandom(TOUCH_LINES.boing));
+      }
+    });
+
+    this.stageWrap.addEventListener('pointercancel', () => {
       this.dragging = false;
     });
 
     this.stageWrap.addEventListener('pointerleave', () => {
       this.dragging = false;
+      this.stageWrap.style.cursor = 'grab';
       this.physics.setMouseNormalized(0, 0, false);
     });
 
@@ -1248,8 +1686,15 @@ class Live2DStudioApp {
       const dt = (now - prev) * 0.001;
       prev = now;
 
+      if (this.autoShowActive) this._stepAutoShow(Math.min(dt, 0.05));
+
+      const prevMotionId = this.physics.activeMotion?.id || '';
       const { params, physics } = this.physics.step(dt);
+      if (prevMotionId && !this.physics.activeMotion?.id) {
+        this._syncMotionButtons();
+      }
       this.renderer.render(params, physics, dt, this.physics.activePresetId, this.physics.time);
+      if (this._onFrameRendered) this._onFrameRendered(now);
 
       // Update live physics bars at ~20Hz only when Physics tab is open
       phyTick++;
@@ -1271,6 +1716,276 @@ class Live2DStudioApp {
     };
 
     requestAnimationFrame(frame);
+  }
+
+  /**
+   * Automated 20-Second 60FPS 1080x1080 Choreographed Demo Video Recorder (?recordDemo=1).
+   * Showcases: 3D Spherical Yaw/Pitch, 10 Expressions + Airplane Ears + Translucent Brows,
+   * Real-Time GLSL Stocking Shaders + Painterly Cosmetics, and 5,048-Tri Wireframe + 16 Bone Pivots!
+   */
+  _runAutoDemoRecording() {
+    if (this._demoRecordingStarted) return;
+    this._demoRecordingStarted = true;
+
+    this._setCleanUI(true);
+    const restoreBtn = document.getElementById('btnRestoreUI');
+    if (restoreBtn) restoreBtn.classList.add('hidden');
+    const toastHost = document.getElementById('toastHost');
+    if (toastHost) toastHost.style.display = 'none';
+
+    const size = 1080;
+    const recCanvas = document.createElement('canvas');
+    recCanvas.width = size;
+    recCanvas.height = size;
+    const ctx = recCanvas.getContext('2d');
+
+    const mimeCandidates = [
+      'video/mp4;codecs=avc1.42E01E',
+      'video/mp4;codecs=avc1',
+      'video/mp4',
+      'video/webm;codecs=vp9',
+      'video/webm;codecs=vp8',
+      'video/webm',
+    ];
+    let mimeType = '';
+    for (const m of mimeCandidates) {
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) {
+        mimeType = m;
+        break;
+      }
+    }
+    const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+    const filename = `neko_live2d_demo_20s.${ext}`;
+
+    const chunks = [];
+    const stream = recCanvas.captureStream(60);
+    const recorder = new MediaRecorder(
+      stream,
+      mimeType ? { mimeType, videoBitsPerSecond: 8_000_000 } : { videoBitsPerSecond: 8_000_000 }
+    );
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    // Prepare clean deterministic choreography state
+    this.physics.options.autonomous = false;
+    this.physics.options.mouseFollow = false;
+    this.physics.options.naturalBreath = true;
+    this.physics.options.autoBlink = true;
+    this.physics.options.breezeBoost = false;
+    this.physics.applyPreset('idle', false);
+    this.physics.setUserParam('wind', 0.28);
+    this.renderer.bgMode = 'studio';
+    this.renderer.stockingShaderId = 0;
+    this.renderer.headtopStyle = 'none';
+    for (const k of Object.keys(this.renderer.activeProps)) this.renderer.activeProps[k] = false;
+    this.renderer.showWireframe = false;
+    this.renderer.showPivots = false;
+    this.renderer.setCameraPreset('full');
+
+    const fired = new Set();
+    const once = (key, fn) => {
+      if (!fired.has(key)) {
+        fired.add(key);
+        fn();
+      }
+    };
+
+    const DURATION = 20.4;
+    let startTime = null;
+
+    recorder.onstop = async () => {
+      this._onFrameRendered = null;
+      const blob = new Blob(chunks, { type: mimeType || `video/${ext}` });
+      const mb = (blob.size / (1024 * 1024)).toFixed(2);
+      let savedPath = '';
+
+      // Primary: save video directly to the user's Windows Desktop via local server /api/save-demo!
+      try {
+        const resp = await fetch(`/api/save-demo?filename=${encodeURIComponent(filename)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+          body: blob,
+        });
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json?.ok && json?.path) savedPath = json.path;
+        }
+      } catch (_) {}
+
+      // Fallback to browser download if running on a static host (e.g., GitHub Pages)
+      if (!savedPath) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+
+      const banner = document.createElement('div');
+      banner.id = 'demoRecordDone';
+      banner.style.cssText =
+        'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;background:rgba(15,23,42,0.94);color:#f8fafc;border:1.5px solid #34d399;border-radius:12px;padding:12px 20px;font:600 14px "PingFang SC","Microsoft YaHei",sans-serif;box-shadow:0 8px 28px rgba(0,0,0,0.45);';
+      banner.textContent = savedPath
+        ? `✅ 20秒演示视频已直接保存到桌面：${savedPath} (${mb} MB)`
+        : `RECORD_DONE | ${filename} | ${mimeType || 'default'} | ${mb} MB | ${DURATION.toFixed(1)}s`;
+      document.body.appendChild(banner);
+    };
+
+    recorder.start(100);
+
+    this._onFrameRendered = (now) => {
+      if (startTime === null) startTime = now;
+      const t = (now - startTime) * 0.001;
+      let caption = 'NEKO·Live2D Studio · 14 Layers · Zero-SDK WebGL2';
+
+      if (t < 1.8) {
+        caption = 'NEKO·Live2D Studio · 14 Layers · Zero-SDK WebGL2';
+      } else if (t < 6.0) {
+        once('phase2', () => {
+          this.renderer.setCameraPreset('half');
+          this.physics.setUserParam('wind', 0.22);
+        });
+        caption = 'True 3D Spherical Yaw & Pitch · 15-Chain Spring Physics';
+        if (t < 3.8) {
+          const p = (t - 1.8) / 2.0;
+          const ax = -28.0 * Math.sin(p * Math.PI * 2);
+          this.physics.setUserParam('angleX', ax);
+          this.physics.setUserParam('angleZ', ax * 0.22);
+          this.physics.setUserParam('angleY', 0);
+        } else if (t < 5.6) {
+          const p = (t - 3.8) / 1.8;
+          const ay = 26.0 * Math.sin(p * Math.PI * 2);
+          this.physics.setUserParam('angleX', 0);
+          this.physics.setUserParam('angleZ', 0);
+          this.physics.setUserParam('angleY', ay);
+        } else {
+          this.physics.setUserParam('angleX', 0);
+          this.physics.setUserParam('angleY', 0);
+          this.physics.setUserParam('angleZ', 0);
+        }
+      } else if (t < 10.8) {
+        once('p3_smile', () => {
+          this.renderer.setCameraPreset('face');
+          this.physics.applyPreset('smile', false);
+        });
+        if (t >= 7.2) once('p3_star', () => this.physics.applyPreset('starry', false));
+        if (t >= 8.4) once('p3_cry', () => this.physics.applyPreset('cry', false));
+        if (t >= 9.6) once('p3_smug', () => this.physics.applyPreset('smug', false));
+        caption = '10 Expressions · Stencil Eye Clipping · Translucent Brows';
+      } else if (t < 15.6) {
+        once('p4_1', () => {
+          this.physics.applyPreset('idle', false);
+          this.renderer.setCameraPreset('full');
+          this.physics.options.hipWave = true;
+          this.physics.setUserParam('armSwing', 0.85);
+          this.renderer.stockingShaderId = 1;
+          this.renderer.headtopStyle = 'mini_hat';
+          this.physics.springs.headPropBounce.impulse(-16);
+        });
+        if (t >= 12.0) {
+          once('p4_2', () => {
+            this.renderer.stockingShaderId = 4;
+            this.renderer.headtopStyle = 'cyber_ears';
+            this.physics.setUserParam('armSwing', -0.45);
+            this.physics.triggerBoingJump(0.95);
+          });
+        }
+        if (t >= 13.2) {
+          once('p4_3', () => {
+            this.renderer.stockingShaderId = 5;
+            this.renderer.headtopStyle = 'devil_halo';
+            this.renderer.activeProps.glasses = true;
+            this.physics.setUserParam('armSwing', 0.65);
+          });
+        }
+        if (t >= 14.4) {
+          once('p4_4', () => {
+            this.renderer.stockingShaderId = 6;
+            this.renderer.headtopStyle = 'twin_buns';
+            this.renderer.activeProps.glasses = false;
+            this.physics.setUserParam('armSwing', 0.0);
+          });
+        }
+        caption = 'Real-Time GLSL Stocking Shaders & Painterly Cosmetics';
+      } else if (t < 19.0) {
+        once('p5_wire', () => {
+          this.physics.options.hipWave = false;
+          this.renderer.stockingShaderId = 0;
+          this.renderer.headtopStyle = 'none';
+          this.renderer.showWireframe = true;
+          this.renderer.showPivots = true;
+          this.physics.options.breezeBoost = true;
+        });
+        if (t >= 17.2) once('p5_half', () => this.renderer.setCameraPreset('half'));
+        const w = t - 15.6;
+        this.physics.setUserParam('angleX', Math.sin(w * 2.3) * 24);
+        this.physics.setUserParam('bodyZ', Math.sin(w * 2.0) * 10);
+        this.physics.setUserParam('armSwing', Math.sin(w * 2.7) * 0.72);
+        this.physics.setUserParam('earDroop', Math.max(0, Math.sin(w * 2.9)) * 0.92);
+        caption = '5,048 Tris Live WebGL2 FFD Mesh & 16 Bone Pivots';
+      } else {
+        once('p6_fin', () => {
+          this.renderer.showWireframe = false;
+          this.renderer.showPivots = false;
+          this.physics.options.breezeBoost = false;
+          this.renderer.setCameraPreset('half');
+          this.physics.applyPreset('wink', false);
+        });
+        caption = 'NEKO·Live2D Studio · Pure Browser WebGL2 · 140+ FPS';
+      }
+
+      // Composite live WebGL2 canvas + Pivot HUD canvas (cover-fit cleanly into 1080x1080)
+      const sw = this.canvas.width;
+      const sh = this.canvas.height;
+      const side = Math.min(sw, sh);
+      const sx = (sw - side) * 0.5;
+      const sy = (sh - side) * 0.5;
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(this.canvas, sx, sy, side, side, 0, 0, size, size);
+      if (this.pivotCanvas) {
+        ctx.drawImage(this.pivotCanvas, sx, sy, side, side, 0, 0, size, size);
+      }
+
+      // Sleek top-left minimal WebGL2 badge
+      ctx.save();
+      ctx.font = '700 18px "Segoe UI", "PingFang SC", sans-serif';
+      const topTxt = 'NEKO·Live2D · WebGL2 · 14 Layers · 5,048 Tris';
+      const topW = ctx.measureText(topTxt).width + 32;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(24, 24, topW, 40, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(topTxt, 40, 45);
+
+      // Sleek bottom-center phase caption pill
+      ctx.font = '700 22px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+      const capW = ctx.measureText(caption).width + 48;
+      const capX = (size - capW) * 0.5;
+      const capY = size - 74;
+      ctx.fillStyle = 'rgba(12, 18, 36, 0.72)';
+      ctx.strokeStyle = 'rgba(96, 165, 250, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(capX, capY, capW, 48, 24);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.fillText(caption, size * 0.5, capY + 25);
+      ctx.restore();
+
+      if (t >= DURATION && recorder.state === 'recording') {
+        recorder.stop();
+      }
+    };
   }
 }
 

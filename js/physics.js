@@ -283,6 +283,14 @@ export const EXPRESSION_PRESETS = {
 
 export const EXPRESSION_LIST = Object.values(EXPRESSION_PRESETS);
 
+export const MOTION_LIST = [
+  { id: 'nod', name: '点头问好', icon: '↕', duration: 2.2, loop: false },
+  { id: 'tilt', name: '歪头卖萌', icon: '↺', duration: 2.6, loop: false },
+  { id: 'wave', name: '开心挥手', icon: '✋', duration: 2.8, loop: false },
+  { id: 'sway', name: '节拍摇摆', icon: '♪', duration: 999, loop: true },
+  { id: 'yawn', name: '困困哈欠', icon: '💤', duration: 3.0, loop: false },
+];
+
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
@@ -342,9 +350,19 @@ export class Live2DPhysicsEngine {
       clothSkirt: 1.2,
       accessoryBounce: 1.15,
       earElasticity: 1.1,
+      bustElasticity: 0.75,
       breathRate: 1.0,
       blinkInterval: 3.4,
+
+      // S-Curve Vertical Spine Hip Wave ("腰くねくね")
+      hipWave: false,
+      hipWaveAmp: 1.0,
+      hipWaveSpeed: 1.0,
     };
+
+    // Active Touch Interaction Reaction (headpat | cheek_poke | boing) & One-Click Motion Clip
+    this.reaction = { type: null, timer: 0, duration: 1.4, side: 1 };
+    this.activeMotion = { id: null, timer: 0, duration: 0, loop: false };
 
     this.mouse = { x: 0, y: 0, active: false, smoothX: 0, smoothY: 0 };
 
@@ -401,6 +419,9 @@ export class Live2DPhysicsEngine {
       jellyEyeX: new Spring1D(95, 5.2),
       jellyEyeY: new Spring1D(95, 5.2),
       headPropBounce: new Spring1D(52, 4.5),
+      jumpY: new Spring1D(82, 6.2),
+      bustY: new Spring1D(64, 4.4),
+      bustX: new Spring1D(56, 4.8),
     };
 
     this.prevHeadX = 0;
@@ -408,6 +429,9 @@ export class Live2DPhysicsEngine {
     this.prevHeadZ = 0;
     this.prevEyeX = 0;
     this.prevEyeY = 0;
+    this.prevBreath = 0;
+    this.prevJumpY = 0;
+    this.hipWaveBlend = 0;
 
     this.physicsState = {
       breath: 0,
@@ -429,6 +453,12 @@ export class Live2DPhysicsEngine {
       jellyEyeX: 0,
       jellyEyeY: 0,
       headPropBounce: 0,
+      jumpY: 0,
+      bustY: 0,
+      bustX: 0,
+      hipSway: 0,
+      chestCounter: 0,
+      hipPhase: 0,
       windPhase: 0,
       tailPhase: 0,
     };
@@ -516,10 +546,73 @@ export class Live2DPhysicsEngine {
     this.options.clothSkirt = 1.2;
     this.options.accessoryBounce = 1.15;
     this.options.earElasticity = 1.1;
+    this.options.bustElasticity = 0.75;
     this.options.breathRate = 1.0;
     this.options.blinkInterval = 3.4;
+    this.options.hipWave = false;
+    this.options.hipWaveAmp = 1.0;
+    this.options.hipWaveSpeed = 1.0;
     this.userParams.wind = BASE_PARAMS.wind;
     for (const s of Object.values(this.springs)) s.reset();
+  }
+
+  /* ---------- Direct Character Touch Reactions & One-Click Motions ---------- */
+
+  triggerBoingJump(power = 1.0) {
+    // Classic playful anime "縦にびょん" vertical pop + cascading multi-spring inertia!
+    this.springs.jumpY.impulse(-420 * power);
+    this.springs.bustY.impulse(78 * power * this.options.bustElasticity);
+    this.springs.frontHair.impulse(14 * power);
+    this.springs.sideHairL.impulse(-22 * power);
+    this.springs.sideHairR.impulse(22 * power);
+    this.springs.backHairMid.impulse(18 * power);
+    this.springs.backHairTip.impulse(28 * power);
+    this.springs.skirtSway.impulse((Math.random() > 0.5 ? 1 : -1) * 26 * power);
+    this.springs.earL.impulse(22 * power);
+    this.springs.earR.impulse(22 * power);
+    this.springs.armL.impulse(32 * power);
+    this.springs.armR.impulse(32 * power);
+    this.springs.catTail.impulse(35 * power);
+    this.springs.headPropBounce.impulse(-28 * power);
+    this.springs.jellyEyeY.impulse(12 * power);
+  }
+
+  triggerHeadpat() {
+    this.reaction = { type: 'headpat', timer: 0, duration: 1.65, side: 1 };
+    this.springs.jumpY.impulse(125); // Soft happy sink under palm!
+    this.springs.earL.impulse(-26);
+    this.springs.earR.impulse(-24);
+    this.springs.frontHair.impulse(8);
+    this.springs.headPropBounce.impulse(18);
+    this.springs.catTail.impulse(42);
+  }
+
+  triggerCheekPoke(side = 1) {
+    this.reaction = { type: 'cheek_poke', timer: 0, duration: 1.5, side };
+    this.springs.sideHairL.impulse(-side * 24);
+    this.springs.sideHairR.impulse(-side * 24);
+    this.springs.earL.impulse(-16);
+    this.springs.earR.impulse(-16);
+    this.springs.ribbonAngle.impulse(-side * 22);
+    this.springs.jellyEyeX.impulse(-side * 10);
+  }
+
+  playMotion(motionId) {
+    const m = MOTION_LIST.find((x) => x.id === motionId);
+    if (!m) {
+      this.activeMotion = { id: null, timer: 0, duration: 0, loop: false };
+      return false;
+    }
+    if (m.loop && this.activeMotion.id === motionId) {
+      this.activeMotion = { id: null, timer: 0, duration: 0, loop: false };
+      return false;
+    }
+    this.activeMotion = { id: m.id, timer: 0, duration: m.duration, loop: m.loop };
+    return true;
+  }
+
+  stopMotion() {
+    this.activeMotion = { id: null, timer: 0, duration: 0, loop: false };
   }
 
   setMouseNormalized(nx, ny, active) {
@@ -639,6 +732,99 @@ export class Live2DPhysicsEngine {
     const dizzyWobble = this.baseParams.dizzyEye * Math.sin(this.time * 6.2) * 3.8;
     const cryTremble = this.baseParams.tearLevel * Math.sin(this.time * 16.0) * 0.85;
 
+    // 1. Evaluate Interactive Touch Reaction Overlays (Headpat & Cheek Poke)
+    let reactAngleX = 0, reactAngleY = 0, reactAngleZ = 0;
+    let reactBlush = 0, reactCheekPuff = 0, reactEarDroop = 0;
+    let reactEyeCloseW = 0, reactEyeSmile = 0, reactMouthStyle = null, reactMouthOpen = 0;
+    if (this.reaction.type) {
+      this.reaction.timer += dt;
+      const p = this.reaction.timer / Math.max(0.1, this.reaction.duration);
+      if (p >= 1.0) {
+        this.reaction.type = null;
+      } else {
+        // Smooth attack (0..0.18) -> hold -> soft decay (0.68..1.0)
+        const env = p < 0.18 ? p / 0.18 : p > 0.68 ? (1.0 - p) / 0.32 : 1.0;
+        const smoothEnv = env * env * (3 - 2 * env);
+        if (this.reaction.type === 'headpat') {
+          reactAngleY = -7.5 * smoothEnv;
+          reactAngleZ = Math.sin(this.reaction.timer * 7.5) * 5.2 * smoothEnv;
+          reactEyeCloseW = smoothEnv;
+          reactEyeSmile = smoothEnv;
+          reactBlush = 0.55 * smoothEnv;
+          reactEarDroop = 0.36 * smoothEnv;
+          reactMouthOpen = 0.24 * smoothEnv;
+        } else if (this.reaction.type === 'cheek_poke') {
+          const s = this.reaction.side;
+          reactAngleX = -s * 14.0 * smoothEnv;
+          reactAngleZ = s * 9.5 * smoothEnv;
+          reactCheekPuff = 0.95 * smoothEnv;
+          reactBlush = 0.68 * smoothEnv;
+          reactEarDroop = 0.62 * smoothEnv;
+          if (smoothEnv > 0.35) reactMouthStyle = 'pout';
+        }
+      }
+    }
+
+    // 2. Evaluate One-Click Animated Motions (nod | tilt | wave | sway | yawn)
+    let motX = 0, motY = 0, motZ = 0, motBodyZ = 0, motArm = 0, motEyeClose = 0, motMouthOpen = 0, motEarDroop = 0, motHipBoost = 0;
+    let motMouthStyle = null;
+    if (this.activeMotion.id) {
+      this.activeMotion.timer += dt;
+      const mt = this.activeMotion.timer;
+      if (!this.activeMotion.loop && mt >= this.activeMotion.duration) {
+        this.activeMotion.id = null;
+      } else {
+        const mid = this.activeMotion.id;
+        const env = this.activeMotion.loop
+          ? Math.min(1, mt / 0.4)
+          : mt < 0.22
+          ? mt / 0.22
+          : mt > this.activeMotion.duration - 0.38
+          ? Math.max(0, (this.activeMotion.duration - mt) / 0.38)
+          : 1.0;
+
+        if (mid === 'nod') {
+          motY = -16.0 * Math.sin(mt * 5.8) * env;
+          motArm = 0.42 * env;
+          motMouthOpen = 0.28 * env;
+        } else if (mid === 'tilt') {
+          motZ = 19.0 * Math.sin(mt * 2.4) * env;
+          motX = -10.0 * Math.sin(mt * 2.4) * env;
+          motEarDroop = -0.32 * env;
+          motArm = 0.35 * env;
+        } else if (mid === 'wave') {
+          motArm = (0.65 + 0.32 * Math.sin(mt * 8.5)) * env;
+          motBodyZ = 4.5 * Math.sin(mt * 4.25) * env;
+          motZ = -6.0 * Math.sin(mt * 4.25) * env;
+          motMouthOpen = 0.42 * env;
+        } else if (mid === 'sway') {
+          motHipBoost = env;
+          motZ = Math.sin(mt * 3.1) * 7.5 * env;
+          motX = Math.cos(mt * 1.55) * 9.0 * env;
+          motArm = (0.28 + 0.34 * Math.sin(mt * 3.1)) * env;
+        } else if (mid === 'yawn') {
+          const peak = Math.sin(clamp(mt / this.activeMotion.duration, 0, 1) * Math.PI);
+          motY = 12.0 * peak;
+          motZ = 8.0 * peak;
+          motEyeClose = 0.82 * peak;
+          motMouthOpen = 0.78 * peak;
+          motEarDroop = 0.85 * peak;
+          if (peak > 0.25) motMouthStyle = 'o';
+        }
+      }
+    }
+
+    // 3. S-Curve Vertical Spine Hip Wave ("腰くねくね")
+    const hipWaveActive = this.options.hipWave || motHipBoost > 0.01;
+    this.hipWaveBlend = lerp(this.hipWaveBlend, hipWaveActive ? 1.0 : 0.0, Math.min(1, dt * 4.5));
+    const hipSpeed = 2.85 * this.options.hipWaveSpeed;
+    this.physicsState.hipPhase += dt * hipSpeed;
+    const hipAmp = this.options.hipWaveAmp * this.hipWaveBlend * (motHipBoost > 0.01 ? Math.max(1.0, motHipBoost) : 1.0);
+    const hipSway = Math.sin(this.physicsState.hipPhase) * 26.0 * hipAmp;
+    const chestCounter = Math.sin(this.physicsState.hipPhase - 0.85) * 14.0 * hipAmp;
+    const hipBodyZ = Math.sin(this.physicsState.hipPhase - 0.35) * 5.2 * hipAmp;
+    const hipHeadZ = -Math.sin(this.physicsState.hipPhase - 0.55) * 4.2 * hipAmp;
+
     const idleHeadX = autoW * (Math.sin(this.time * 0.58) * 3.2 + Math.sin(this.time * 1.13) * 1.1) + dizzyWobble;
     const idleHeadY = autoW * (Math.sin(this.time * 0.82 + 0.8) * 2.1 + (breath - 0.5) * 2.4) + cryTremble;
     const idleHeadZ = autoW * (Math.sin(this.time * 0.46 + 0.5) * 2.3) + sleepySway + dizzyWobble * 0.6;
@@ -650,12 +836,13 @@ export class Live2DPhysicsEngine {
     const mouseEyeX = autoW * (this.options.mouseFollow && this.mouse.active ? this.mouse.smoothX * 0.88 : this.saccade.curX);
     const mouseEyeY = autoW * (this.options.mouseFollow && this.mouse.active ? this.mouse.smoothY * 0.68 : this.saccade.curY);
 
-    const autoAngleX = clamp(this.baseParams.angleX + idleHeadX + mouseHeadX, -32, 32);
-    const autoAngleY = clamp(this.baseParams.angleY + idleHeadY + mouseHeadY, -30, 30);
-    const autoAngleZ = clamp(this.baseParams.angleZ + idleHeadZ + mouseHeadZ, -30, 30);
-    const autoBodyZ = clamp(this.baseParams.bodyZ + idleBodyZ + this.mouse.smoothX * 1.6 * autoW, -15, 15);
-    const autoEyeL = clamp(this.baseParams.eyeLOpen * this.blink.factor, 0, 1);
-    const autoEyeR = clamp(this.baseParams.eyeROpen * this.blink.factor, 0, 1);
+    const autoAngleX = clamp(this.baseParams.angleX + idleHeadX + mouseHeadX + reactAngleX + motX, -32, 32);
+    const autoAngleY = clamp(this.baseParams.angleY + idleHeadY + mouseHeadY + reactAngleY + motY, -30, 30);
+    const autoAngleZ = clamp(this.baseParams.angleZ + idleHeadZ + mouseHeadZ + reactAngleZ + motZ + hipHeadZ, -30, 30);
+    const autoBodyZ = clamp(this.baseParams.bodyZ + idleBodyZ + this.mouse.smoothX * 1.6 * autoW + motBodyZ + hipBodyZ, -15, 15);
+    const eyeCloseMul = (1.0 - reactEyeCloseW) * (1.0 - motEyeClose);
+    const autoEyeL = clamp(this.baseParams.eyeLOpen * this.blink.factor * eyeCloseMul, 0, 1);
+    const autoEyeR = clamp(this.baseParams.eyeROpen * this.blink.factor * eyeCloseMul, 0, 1);
     const autoEyeBallX = clamp(this.baseParams.eyeBallX + mouseEyeX, -1, 1);
     const autoEyeBallY = clamp(this.baseParams.eyeBallY + mouseEyeY, -1, 1);
     const autoBrowY = clamp(this.baseParams.browY + (breath - 0.5) * 0.06, -1, 1);
@@ -667,11 +854,11 @@ export class Live2DPhysicsEngine {
     this.liveParams.angleY = lerp(autoAngleY, clamp(ft.angleY + this.baseParams.angleY * 0.25, -30, 30), facePoseW);
     this.liveParams.angleZ = lerp(autoAngleZ, clamp(ft.angleZ + this.baseParams.angleZ * 0.25, -30, 30), facePoseW);
     this.liveParams.bodyZ = lerp(autoBodyZ, clamp(ft.angleX * 0.22 + ft.angleZ * 0.25, -15, 15), facePoseW);
-    this.liveParams.armSwing = clamp(this.baseParams.armSwing, -1, 1);
+    this.liveParams.armSwing = clamp(this.baseParams.armSwing + motArm, -1, 1);
     this.liveParams.eyeLOpen = lerp(autoEyeL, clamp(ft.eyeLOpen, 0, 1), facePoseW);
     this.liveParams.eyeROpen = lerp(autoEyeR, clamp(ft.eyeROpen, 0, 1), facePoseW);
-    this.liveParams.eyeLSmile = clamp(this.baseParams.eyeLSmile, 0, 1);
-    this.liveParams.eyeRSmile = clamp(this.baseParams.eyeRSmile, 0, 1);
+    this.liveParams.eyeLSmile = clamp(Math.max(this.baseParams.eyeLSmile, reactEyeSmile), 0, 1);
+    this.liveParams.eyeRSmile = clamp(Math.max(this.baseParams.eyeRSmile, reactEyeSmile), 0, 1);
     this.liveParams.eyeBallX = lerp(autoEyeBallX, clamp(ft.eyeBallX, -1, 1), facePoseW);
     this.liveParams.eyeBallY = lerp(autoEyeBallY, clamp(ft.eyeBallY, -1, 1), facePoseW);
     this.liveParams.starryEye = clamp(this.baseParams.starryEye, 0, 1);
@@ -683,12 +870,22 @@ export class Live2DPhysicsEngine {
     this.liveParams.browCurve = clamp(this.baseParams.browCurve, -1, 1);
 
     const micAndSliderMouth = lerp(this.baseParams.mouthOpen, Math.max(ft.mouthOpen, this.baseParams.mouthOpen), ftW);
-    this.liveParams.mouthOpen = clamp(this.ttsActive ? Math.max(micAndSliderMouth, this.ttsMouthOpen) : micAndSliderMouth, 0, 1);
+    this.liveParams.mouthOpen = clamp(
+      Math.max(this.ttsActive ? this.ttsMouthOpen : 0, micAndSliderMouth, reactMouthOpen, motMouthOpen),
+      0,
+      1
+    );
     this.liveParams.mouthForm = lerp(this.baseParams.mouthForm, clamp(ft.mouthForm, -1, 1), facePoseW);
-    this.liveParams.mouthStyle = this.ttsActive ? 'normal' : this.baseParams.mouthStyle;
-    this.liveParams.cheekPuff = lerp(this.baseParams.cheekPuff, Math.max(this.baseParams.cheekPuff, ft.cheekPuff || 0), facePoseW);
-    this.liveParams.blush = clamp(this.baseParams.blush, 0, 1);
-    this.liveParams.earDroop = clamp(this.baseParams.earDroop, -0.7, 1.0);
+    this.liveParams.mouthStyle = this.ttsActive
+      ? 'normal'
+      : reactMouthStyle || motMouthStyle || this.baseParams.mouthStyle;
+    this.liveParams.cheekPuff = lerp(
+      clamp(Math.max(this.baseParams.cheekPuff, reactCheekPuff), 0, 1),
+      Math.max(this.baseParams.cheekPuff, ft.cheekPuff || 0),
+      facePoseW
+    );
+    this.liveParams.blush = clamp(Math.max(this.baseParams.blush, reactBlush), 0, 1);
+    this.liveParams.earDroop = clamp(this.baseParams.earDroop + reactEarDroop + motEarDroop, -0.7, 1.0);
     this.liveParams.tailSpeed = clamp(this.baseParams.tailSpeed, 0.2, 3.0);
     this.liveParams.wind = clamp(this.options.breezeBoost ? Math.max(this.baseParams.wind, 0.88) : this.baseParams.wind, 0, 1);
     this.liveParams.breath = breath;
@@ -751,12 +948,25 @@ export class Live2DPhysicsEngine {
       (Math.sin(this.physicsState.tailPhase) * (18 + this.liveParams.tailSpeed * 11) - this.liveParams.bodyZ * 1.4 + gust * 14) *
       accEl;
 
-    // Independent Pleated Skirt cloth wave!
-    const skirtTgt = (-this.liveParams.bodyZ * 2.0 - headVelX * 0.035 + gust * 22 + Math.sin(this.time * 1.85) * 3.5) * clothEl;
+    // Independent Pleated Skirt cloth wave (coupled with Hip Wave!)
+    const skirtTgt = (-this.liveParams.bodyZ * 2.0 + hipSway * 0.72 - headVelX * 0.035 + gust * 22 + Math.sin(this.time * 1.85) * 3.5) * clothEl;
+
+    // Vertical Boing Jump spring + Independent Soft-Body Bust Bounce (coupled with breath, jump & hip wave!)
+    const jumpY = clamp(this.springs.jumpY.step(0, dt, 1.0, damp), -72, 42);
+    const jumpVel = (jumpY - this.prevJumpY) / dt;
+    const breathVel = (breath - this.prevBreath) / dt;
+    this.prevJumpY = jumpY;
+    this.prevBreath = breath;
+
+    const bustEl = this.options.bustElasticity;
+    const bustYTgt = clamp((-jumpVel * 0.055 - breathVel * 5.2 + Math.abs(hipSway) * 0.14) * bustEl, -14, 14);
+    const bustXTgt = clamp((hipSway * 0.24 - chestCounter * 0.18 - this.liveParams.bodyZ * 0.35) * bustEl, -10, 10);
+    const bustY = this.springs.bustY.step(bustYTgt, dt, 1.0, damp * 0.86);
+    const bustX = this.springs.bustX.step(bustXTgt, dt, 1.0, damp * 0.88);
 
     const jellyXTgt = clamp((-eyeVelX * 0.35 - headVelX * 0.015) * jellyEl, -6, 6);
     const jellyYTgt = clamp((-eyeVelY * 0.35 - headVelY * 0.015 + (breath - 0.5) * 0.6) * jellyEl, -6, 6);
-    const propBounceTgt = ((breath - 0.5) * 5.0 - headVelY * 0.05) * accEl;
+    const propBounceTgt = ((breath - 0.5) * 5.0 - headVelY * 0.05 - jumpVel * 0.025) * accEl;
 
     this.physicsState.breath = breath;
     this.physicsState.backHairMid = backMid;
@@ -772,11 +982,16 @@ export class Live2DPhysicsEngine {
     this.physicsState.catEars = (earL + earR) * 0.5;
     this.physicsState.armL = this.springs.armL.step(armLTgt, dt, 1.0, damp);
     this.physicsState.armR = this.springs.armR.step(armRTgt, dt, 1.0, damp);
-    this.physicsState.catTail = this.springs.catTail.step(tailWagTgt, dt, 1.0, damp);
+    this.physicsState.catTail = this.springs.catTail.step(tailWagTgt + hipSway * 0.35, dt, 1.0, damp);
     this.physicsState.skirtSway = this.springs.skirtSway.step(skirtTgt, dt, 1.0, damp);
     this.physicsState.jellyEyeX = this.springs.jellyEyeX.step(jellyXTgt, dt, 1.0, damp * 0.72);
     this.physicsState.jellyEyeY = this.springs.jellyEyeY.step(jellyYTgt, dt, 1.0, damp * 0.72);
     this.physicsState.headPropBounce = this.springs.headPropBounce.step(propBounceTgt, dt, 1.0, damp);
+    this.physicsState.jumpY = jumpY;
+    this.physicsState.bustY = bustY;
+    this.physicsState.bustX = bustX;
+    this.physicsState.hipSway = hipSway;
+    this.physicsState.chestCounter = chestCounter;
     this.physicsState.windPhase = this.time * (2.2 + windAmt * 3.4);
 
     return {

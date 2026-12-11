@@ -523,7 +523,22 @@ export class Live2DWebGLRenderer {
     this.bgMode = 'studio';
     this.showWireframe = false;
     this.showPivots = false;
+    this.showParticles = true;
     this.highlightedLayerId = null;
+
+    // Ambient atmosphere bokeh/stardust + interactive touch burst particles
+    this._ambientParticles = Array.from({ length: 38 }, (_, i) => ({
+      x: (i * 0.6180339) % 1.0,
+      y: ((i * 0.381966 + 0.17) % 1.0),
+      r: 1.8 + (i % 5) * 1.4,
+      vy: 0.012 + (i % 4) * 0.006,
+      vx: ((i % 7) - 3) * 0.0025,
+      phase: i * 1.37,
+      kind: i % 5 === 0 ? 'star' : i % 7 === 0 ? 'heart' : 'bokeh',
+      color: i % 3 === 0 ? '#93c5fd' : i % 3 === 1 ? '#e0e7ff' : '#fbcfe8',
+    }));
+    this._burstParticles = [];
+    this._speechBubble = null;
 
     // Original Cosmetics & Props State
     this.stockingShaderId = 0;
@@ -1083,7 +1098,79 @@ export class Live2DWebGLRenderer {
     return baseFit * this.camCur.zoom * this.camCur.userZoom;
   }
 
-  /* ---------- Core 2.5D Rig Point Transformation Helpers ---------- */
+  /**
+   * Convert viewport pointer (clientX, clientY) into 2048x2048 model coordinates and return semantic hit zone:
+   *  - 'headpat'     (crown & cat ears)
+   *  - 'cheek_left'  / 'cheek_right' (face cheeks)
+   *  - 'body_boing'  (sailor torso, arms, skirt, thighs, tail)
+   *  - null          (background)
+   */
+  hitTestZone(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const dpr = this.canvas.width / rect.width;
+    const sx = (clientX - rect.left) * dpr;
+    const sy = (clientY - rect.top) * dpr;
+    const scale = this._getCurrentModelScale();
+    if (scale <= 0) return null;
+
+    const viewCenterX = this.camCur.centerX + this.camCur.panX;
+    const viewCenterY = this.camCur.centerY + this.camCur.panY;
+    const mx = viewCenterX + (sx - this.canvas.width * 0.5) / scale;
+    const my = viewCenterY + (sy - this.canvas.height * 0.5) / scale;
+
+    if (mx >= 770 && mx <= 1278 && my >= 110 && my <= 385) return { zone: 'headpat', mx, my };
+    if (mx >= 835 && mx <= 1213 && my > 385 && my <= 620) {
+      return { zone: mx < 1024 ? 'cheek_left' : 'cheek_right', mx, my };
+    }
+    if (mx >= 540 && mx <= 1510 && my > 620 && my <= 2035) return { zone: 'body_boing', mx, my };
+    return null;
+  }
+
+  /** Spawn juicy floating hearts, stars, or elastic rings + cute reaction speech bubble at pointer! */
+  spawnTouchBurst(clientX, clientY, kind, labelText = '') {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = this.canvas.width / rect.width;
+    const px = (clientX - rect.left) * dpr;
+    const py = (clientY - rect.top) * dpr;
+
+    const count = kind === 'headpat' ? 11 : kind === 'cheek' ? 9 : 8;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const spd = (75 + Math.random() * 145) * dpr;
+      this._burstParticles.push({
+        x: px,
+        y: py,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (kind === 'headpat' ? 95 : 55) * dpr,
+        life: 0,
+        maxLife: 0.72 + Math.random() * 0.35,
+        size: (7 + Math.random() * 6) * dpr,
+        shape: kind === 'headpat' ? (i % 2 === 0 ? 'heart' : 'star') : kind === 'cheek' ? 'star' : 'ring',
+        color:
+          kind === 'headpat'
+            ? i % 2 === 0
+              ? '#fb7185'
+              : '#93c5fd'
+            : kind === 'cheek'
+            ? '#f472b6'
+            : '#60a5fa',
+      });
+    }
+
+    if (labelText) {
+      this._speechBubble = {
+        x: px,
+        y: Math.max(84 * dpr, py - 38 * dpr),
+        text: labelText,
+        life: 0,
+        maxLife: 1.55,
+      };
+    }
+  }
+
+  /* ---------- Core 3D & Body Rig Point Transformation Helpers ---------- */
 
   _buildRigContext(liveParams, physicsState) {
     const deg2rad = Math.PI / 180;
@@ -1096,11 +1183,17 @@ export class Live2DWebGLRenderer {
     const yawRad = yawNorm * 0.36;    // ±20.6° true 3D yaw at ±30° slider
     const pitchRad = pitchNorm * 0.30; // ±17.2° true 3D pitch at ±30° slider
 
+    const jumpY = physicsState.jumpY || 0;
+    const jumpSquash = clamp(jumpY * 0.00055, -0.025, 0.032);
+
     return {
       breath,
       breathY: -breath * 10.5,
-      breathScaleX: 1.0 + breath * 0.0085,
-      breathScaleY: 1.0 + breath * 0.0115,
+      breathScaleX: (1.0 + breath * 0.0085) * (1.0 + jumpSquash),
+      breathScaleY: (1.0 + breath * 0.0115) * (1.0 - jumpSquash),
+      jumpY,
+      hipSway: physicsState.hipSway || 0,
+      chestCounter: physicsState.chestCounter || 0,
       cb: Math.cos(bodyRad),
       sb: Math.sin(bodyRad),
       ch: Math.cos(headRad),
@@ -1117,12 +1210,22 @@ export class Live2DWebGLRenderer {
     };
   }
 
+  /** Continuous S-Curve Vertical Spine Wave (pelvis sways, chest counter-sways, feet stay grounded!) */
+  _spineWaveX(y, rig) {
+    if (Math.abs(rig.hipSway) < 0.05 && Math.abs(rig.chestCounter) < 0.05) return 0;
+    const footPin = smoothstep(2020, 1520, y);
+    const hipPeak = smoothstep(1960, 1460, y) * (1.0 - smoothstep(1260, 860, y));
+    const upperW = smoothstep(1280, 740, y);
+    return (rig.hipSway * hipPeak + (rig.chestCounter * 0.62 + rig.hipSway * 0.16) * upperW) * footPin;
+  }
+
   _transformBodyPoint(x, y, rig, extraX = 0, extraY = 0) {
-    const dx = (x + extraX - RIG_PIVOTS.body.x) * rig.breathScaleX;
+    const waveX = this._spineWaveX(y, rig);
+    const dx = (x + extraX + waveX - RIG_PIVOTS.body.x) * rig.breathScaleX;
     const dy = (y + extraY - RIG_PIVOTS.body.y) * rig.breathScaleY;
     return [
       RIG_PIVOTS.body.x + dx * rig.cb - dy * rig.sb,
-      RIG_PIVOTS.body.y + rig.breathY + dx * rig.sb + dy * rig.cb,
+      RIG_PIVOTS.body.y + rig.breathY + rig.jumpY + dx * rig.sb + dy * rig.cb,
     ];
   }
 
@@ -1490,6 +1593,18 @@ export class Live2DWebGLRenderer {
       rx += (rx - 1024) * chestW * phys.breath * 0.018;
       ry -= chestW * phys.breath * 6.0;
 
+      // Soft-body independent bust spring bounce (smooth radial Gaussian kernel, zero collar/hem seam!)
+      if (Math.abs(phys.bustY) > 0.05 || Math.abs(phys.bustX) > 0.05) {
+        const bdx = (rx - 1024.0) / 118.0;
+        const bdy = (ry - 968.0) / 96.0;
+        const r2 = bdx * bdx + bdy * bdy;
+        if (r2 < 2.2) {
+          const bw = Math.exp(-r2 * 1.45) * smoothstep(825, 895, ry) * (1.0 - smoothstep(1060, 1135, ry));
+          rx += phys.bustX * bw * 1.1;
+          ry += phys.bustY * bw * 1.35;
+        }
+      }
+
       const pt = this._transformBodyPoint(rx, ry, rig, ox - rig.parallaxX * 0.12, oy);
       out[idx] = pt[0];
       out[idx + 1] = pt[1];
@@ -1505,17 +1620,18 @@ export class Live2DWebGLRenderer {
       const idx = i * 2;
       const rx = rest[idx];
       const ry = rest[idx + 1];
-      // Progressively ground the lower thighs/socks toward the bottom viewport edge so Body Z tilt
-      // sways the hips naturally WITHOUT lifting the cropped leg bottom diagonally into mid-air!
+      // Progressively ground lower thighs/socks at bottom frame edge so Body Z, Hip Wave & Boing Jump
+      // keep the upper thighs/hips dynamic WITHOUT lifting the cropped leg bottom into mid-air!
       const swayW = smoothstep(2028, 1420, ry);
+      const waveX = this._spineWaveX(ry, rig);
       const bx = RIG_PIVOTS.body.x;
       const by = RIG_PIVOTS.body.y;
-      const dx = (rx + ox - rig.parallaxX * 0.08 - bx) * lerp(1.0, rig.breathScaleX, swayW);
+      const dx = (rx + ox + waveX - rig.parallaxX * 0.08 - bx) * lerp(1.0, rig.breathScaleX, swayW);
       const dy = (ry + oy - by) * lerp(1.0, rig.breathScaleY, swayW);
       const ang = Math.atan2(rig.sb, rig.cb) * swayW;
       const ca = Math.cos(ang), sa = Math.sin(ang);
       out[idx] = bx + dx * ca - dy * sa;
-      out[idx + 1] = by + rig.breathY * swayW + dx * sa + dy * ca;
+      out[idx + 1] = by + (rig.breathY + rig.jumpY) * swayW + dx * sa + dy * ca;
     }
     mesh.uploadDeformed();
   }
@@ -2227,12 +2343,162 @@ export class Live2DWebGLRenderer {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.stagePropsCanvas);
   }
 
-  /* ---------- Technical Pivot Overlay (Crisp 2D HUD Canvas) ---------- */
+  /* ---------- Synchronized 2D Overlay: Ambient Atmosphere Particles + Touch FX + Pivot HUD ---------- */
 
-  _drawPivotOverlay(rig, cw, ch, viewCenterX, viewCenterY, scale) {
+  _drawOverlayCanvas(rig, cw, ch, viewCenterX, viewCenterY, scale, dt, time) {
     if (!this.pivotCtx || !this.pivotCanvas) return;
     const ctx = this.pivotCtx;
     ctx.clearRect(0, 0, cw, ch);
+
+    const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    // 1. Ambient Atmosphere Stardust & Bokeh Particles (automatically hidden on OBS / Greenscreen / Checkerboard)
+    const allowParticles = this.showParticles && this.bgMode !== 'obs' && this.bgMode !== 'greenscreen' && this.bgMode !== 'checker';
+    if (allowParticles) {
+      ctx.save();
+      for (const p of this._ambientParticles) {
+        p.y -= p.vy * safeDt;
+        p.x += (p.vx + Math.sin(time * 0.7 + p.phase) * 0.004) * safeDt;
+        if (p.y < -0.04) {
+          p.y = 1.04;
+          p.x = (p.x + 0.31) % 1.0;
+        }
+        if (p.x < -0.04) p.x = 1.04;
+        if (p.x > 1.04) p.x = -0.04;
+
+        const px = p.x * cw;
+        const py = p.y * ch;
+        const twinkle = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(time * 2.2 + p.phase));
+        const r = p.r * dpr;
+
+        ctx.globalAlpha = twinkle * (this.bgMode === 'grid' ? 0.55 : 0.78);
+        ctx.fillStyle = p.color;
+
+        if (p.kind === 'star') {
+          ctx.beginPath();
+          ctx.moveTo(px, py - r * 2.2);
+          ctx.quadraticCurveTo(px + r * 0.35, py - r * 0.35, px + r * 2.2, py);
+          ctx.quadraticCurveTo(px + r * 0.35, py + r * 0.35, px, py + r * 2.2);
+          ctx.quadraticCurveTo(px - r * 0.35, py + r * 0.35, px - r * 2.2, py);
+          ctx.quadraticCurveTo(px - r * 0.35, py - r * 0.35, px, py - r * 2.2);
+          ctx.fill();
+        } else if (p.kind === 'heart') {
+          ctx.save();
+          ctx.translate(px, py);
+          const hs = r * 0.22;
+          ctx.scale(hs, hs);
+          ctx.beginPath();
+          ctx.moveTo(0, 6);
+          ctx.bezierCurveTo(-12, -4, -14, -15, -6, -16);
+          ctx.bezierCurveTo(-1, -17, 0, -11, 0, -9);
+          ctx.bezierCurveTo(0, -11, 1, -17, 6, -16);
+          ctx.bezierCurveTo(14, -15, 12, -4, 0, 6);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, r * 2.8);
+          g.addColorStop(0, p.color);
+          g.addColorStop(1, 'rgba(147, 197, 253, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, r * 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2. Interactive Touch-Burst Particles & Cute Reaction Speech Bubble
+    if (this._burstParticles.length > 0) {
+      ctx.save();
+      for (let i = this._burstParticles.length - 1; i >= 0; i--) {
+        const b = this._burstParticles[i];
+        b.life += safeDt;
+        if (b.life >= b.maxLife) {
+          this._burstParticles.splice(i, 1);
+          continue;
+        }
+        const t = b.life / b.maxLife;
+        b.x += b.vx * safeDt;
+        b.y += b.vy * safeDt;
+        b.vy += 120 * dpr * safeDt;
+        const alpha = (1.0 - t * t) * 0.95;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(b.x, b.y);
+        if (b.shape === 'heart') {
+          const s = (b.size / 14) * (0.85 + 0.35 * (1 - t));
+          ctx.scale(s, s);
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.moveTo(0, 8);
+          ctx.bezierCurveTo(-14, -4, -16, -18, -7, -19);
+          ctx.bezierCurveTo(-1, -20, 0, -13, 0, -10);
+          ctx.bezierCurveTo(0, -13, 1, -20, 7, -19);
+          ctx.bezierCurveTo(16, -18, 14, -4, 0, 8);
+          ctx.fill();
+        } else if (b.shape === 'star') {
+          const r = b.size * (0.8 + 0.3 * (1 - t));
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -r);
+          ctx.quadraticCurveTo(r * 0.2, -r * 0.2, r, 0);
+          ctx.quadraticCurveTo(r * 0.2, r * 0.2, 0, r);
+          ctx.quadraticCurveTo(-r * 0.2, r * 0.2, -r, 0);
+          ctx.quadraticCurveTo(-r * 0.2, -r * 0.2, 0, -r);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = b.color;
+          ctx.lineWidth = 2.4 * dpr;
+          ctx.beginPath();
+          ctx.arc(0, 0, b.size * (0.6 + t * 1.4), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    if (this._speechBubble) {
+      const sb = this._speechBubble;
+      sb.life += safeDt;
+      if (sb.life >= sb.maxLife) {
+        this._speechBubble = null;
+      } else {
+        const p = sb.life / sb.maxLife;
+        const alpha = p < 0.14 ? p / 0.14 : p > 0.72 ? (1.0 - p) / 0.28 : 1.0;
+        const floatY = sb.y - p * 26 * dpr;
+        ctx.save();
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.font = `700 ${Math.round(13.5 * dpr)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const tw = ctx.measureText(sb.text).width;
+        const padX = 14 * dpr;
+        const bh = 32 * dpr;
+        const bw = tw + padX * 2;
+        const bx = clamp(sb.x - bw * 0.5, 16 * dpr, cw - bw - 16 * dpr);
+        const by = floatY - bh * 0.5;
+
+        ctx.shadowColor = 'rgba(37, 99, 235, 0.25)';
+        ctx.shadowBlur = 14 * dpr;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.75)';
+        ctx.lineWidth = 1.6 * dpr;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 16 * dpr);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = '#1e3a8a';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sb.text, bx + padX, by + bh * 0.5 + 0.5 * dpr);
+        ctx.restore();
+      }
+    }
+
+    // 3. Technical Pivot & Bone Skeleton Overlay (when `锚点` toggled ON)
     if (!this.showPivots) return;
 
     const toScreen = (mx, my) => [
@@ -2296,7 +2562,6 @@ export class Live2DWebGLRenderer {
     }
     ctx.setLineDash([]);
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const padX = 6 * dpr;
     const boxH = 19 * dpr;
     ctx.font = `600 ${Math.round(11 * dpr)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -2733,7 +2998,7 @@ export class Live2DWebGLRenderer {
       }
     }
 
-    // 5. Optional Technical Pivot Overlay on Synchronized 2D HUD Canvas
-    this._drawPivotOverlay(rig, cw, ch, viewCenterX, viewCenterY, scale);
+    // 5. Synchronized 2D Overlay (Ambient Atmosphere Particles + Touch Burst FX + Pivot HUD)
+    this._drawOverlayCanvas(rig, cw, ch, viewCenterX, viewCenterY, scale, dt, time);
   }
 }

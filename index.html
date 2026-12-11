@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>NEKO·Live2D Studio — WebGL2 调参台与面捕口播工作台</title>
   <link rel="stylesheet" href="./css/style.css" />
 </head>
@@ -11,6 +11,7 @@
     <!-- Top Studio Header Bar -->
     <header class="topbar" id="topbar">
       <div class="brand">
+        <button class="tool-btn icon-only dock-toggle-btn active" id="btnToggleLeftDock" title="收起 / 展开左侧表情装扮面板" aria-pressed="true">◧</button>
         <div class="brand-icon" aria-hidden="true">
           <svg viewBox="0 0 36 36" fill="none">
             <path d="M6 15L9.5 5.5L16.5 11.5H19.5L26.5 5.5L30 15C31 18 31 23 28 27C25.5 30 22 31 18 31C14 31 10.5 30 8 27C5 23 5 18 6 15Z" fill="url(#catGrad)" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/>
@@ -29,7 +30,7 @@
         </div>
         <div class="brand-text">
           <h1>NEKO·Live2D <span class="ver-tag">WebGL2</span></h1>
-          <span class="brand-sub">FFD 网格变形 · 换装 · ARKit 面捕 &amp; TTS</span>
+          <span class="brand-sub">FFD 网格 · 触控互动 · 换装 · ARKit 面捕</span>
         </div>
       </div>
 
@@ -41,12 +42,12 @@
           <button class="seg-btn" data-cam="face">特写</button>
         </div>
 
-        <div class="segmented" role="group" aria-label="背景切换">
+        <div class="segmented bg-seg-group" role="group" aria-label="背景切换">
           <button class="seg-btn active" data-bg="studio">暗紫</button>
           <button class="seg-btn" data-bg="grid">网格</button>
           <button class="seg-btn" data-bg="checker">透明</button>
           <button class="seg-btn" data-bg="greenscreen">绿幕</button>
-          <button class="seg-btn" id="btnUploadBg" title="上传自定义背景图片">背景图</button>
+          <button class="seg-btn desktop-only" id="btnUploadBg" title="上传自定义背景图片">背景图</button>
         </div>
         <input type="file" id="bgFileInput" accept="image/*" hidden />
 
@@ -60,20 +61,20 @@
           <button class="tool-btn" id="btnAlignAll" title="一键重置图层偏移与镜头对齐">
             <span class="ico">⌖</span> 对齐
           </button>
-          <button class="tool-btn icon-only" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>↶</button>
-          <button class="tool-btn icon-only" id="btnRedo" title="重做 (Ctrl+Y)" disabled>↷</button>
+          <button class="tool-btn icon-only desktop-only" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>↶</button>
+          <button class="tool-btn icon-only desktop-only" id="btnRedo" title="重做 (Ctrl+Y)" disabled>↷</button>
           <button class="tool-btn" id="btnSnapshot" title="导出高清 PNG 快照">
             <span class="ico">⤓</span> 快照
           </button>
-          <button class="tool-btn" id="btnDesktopPip" title="弹出置顶小窗（桌宠/画中画）">
+          <button class="tool-btn desktop-only" id="btnDesktopPip" title="弹出置顶小窗（桌宠/画中画）">
             <span class="ico">❐</span> 小窗
           </button>
-          <button class="tool-btn icon-only" id="btnCleanUI" title="纯净展示模式 / 隐藏所有面板 (H)">👁</button>
+          <button class="tool-btn icon-only desktop-only" id="btnCleanUI" title="纯净展示模式 / 隐藏所有面板 (H)">👁</button>
           <button class="tool-btn icon-only" id="btnThemeToggle" title="切换浅色 / 深色主题">☾</button>
         </div>
       </div>
 
-      <!-- Right: Mode Badge + Independent Face-Tracking Switch -->
+      <!-- Right: Mode Badge + Independent Face-Tracking Switch + Right Dock Toggle -->
       <div class="topbar-right">
         <div class="mode-badge" id="modeBadge">
           <span class="status-dot auto" id="modeDot"></span>
@@ -84,13 +85,110 @@
           <span class="ft-switch-track"><span class="ft-switch-thumb"></span></span>
           <span class="ft-switch-text" id="btnFaceTrackTopText">开启面捕</span>
         </button>
+
+        <button class="tool-btn icon-only dock-toggle-btn active" id="btnToggleRightDock" title="收起 / 展开右侧调参物理面板" aria-pressed="true">◨</button>
       </div>
     </header>
 
-    <!-- Main 3-Column Studio Workspace -->
-    <main class="workspace">
-      <!-- LEFT DOCK: 10 Rich Expressions + Original Stockings + Fun Headtops + Mood Props -->
+    <!-- Full-Bleed Big-Stage Workspace with Floating Frosted-Glass Panels -->
+    <main class="workspace" id="workspace">
+      <!-- FULL-BLEED WEBGL2 INTERACTIVE STAGE (100% Viewport Centerpiece) -->
+      <section class="stage-wrap" id="stageWrap">
+        <canvas id="live2dCanvas"></canvas>
+        <canvas id="pivotCanvas" class="pivot-overlay"></canvas>
+        <video id="pipStreamVideo" playsinline muted hidden></video>
+
+        <!-- Loading & Export Progress Overlay -->
+        <div class="loading-overlay" id="loadingOverlay">
+          <div class="loading-card">
+            <div class="loading-spinner"></div>
+            <h3 id="loadingTitle">正在初始化 WebGL2 网格与绿幕去底...</h3>
+            <p id="loadingSub">准备加载 ./layers/ 分层资源</p>
+            <div class="progress-bar">
+              <div class="progress-fill" id="loadingFill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle Top-Left HUD (Shifts smoothly when left dock collapses) -->
+        <div class="stage-hud-tl" id="stageHudTl">
+          <div class="hud-chip">
+            <span class="hud-k">FPS</span>
+            <span class="hud-v" id="hudFps">60</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-k">引擎</span>
+            <span class="hud-v" id="hudMeshInfo">WebGL2</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-k">视角</span>
+            <span class="hud-v" id="hudCam">全身</span>
+          </div>
+        </div>
+
+        <!-- Bottom-Center Floating Quick Stage Action Dock -->
+        <div class="stage-bottom-dock" id="stageBottomDock">
+          <div class="stage-action-bar" role="toolbar" aria-label="快捷互动栏">
+            <button class="stage-pill primary-pill" id="btnAutoShow" type="button" title="一键连续演示转头、律动、表情与换装">
+              <span class="ad-ico">▶</span><span class="ad-txt">自动演示</span>
+            </button>
+            <button class="stage-pill" id="btnHipWaveQuick" type="button" title="开启 / 关闭 S型脊柱扭腰律动">
+              <span class="ad-ico">〰</span><span class="ad-txt">S型律动</span>
+            </button>
+            <button class="stage-pill" id="btnBoingQuick" type="button" title="触发全身 Q 弹跳动与物理涟漪">
+              <span class="ad-ico">⤴</span><span class="ad-txt">弹跳</span>
+            </button>
+            <button class="stage-pill" id="btnBgmToggle" type="button" title="开启 / 关闭治愈系八音盒背景音乐">
+              <span class="ad-ico">♪</span><span class="ad-txt">音乐</span>
+            </button>
+            <button class="stage-pill active" id="btnParticlesToggle" type="button" title="开启 / 关闭舞台氛围星尘光斑粒子">
+              <span class="ad-ico">✨</span><span class="ad-txt">粒子</span>
+            </button>
+            <button class="stage-pill" id="btnExportPsd" type="button" title="打包导出 14 层 Live2D Cubism 标准分组 .psd 文件">
+              <span class="ad-ico">⤓</span><span class="ad-txt">导出PSD</span>
+            </button>
+          </div>
+          <div class="stage-hud-bl" id="stageHudBl">
+            <span>点击摸头 / 戳脸 / 弹跳 · 滚轮缩放 · 拖拽平移 · H 纯净</span>
+          </div>
+        </div>
+
+        <!-- Floating Restore Button (visible only in Clean / Hide-UI mode) -->
+        <button class="restore-ui-btn hidden" id="btnRestoreUI" type="button">
+          恢复工作台面板 (H)
+        </button>
+
+        <!-- Floating Camera + Mic Lip-Sync PiP Card (Shown when Face Tracking is ON) -->
+        <div class="pip-card hidden" id="pipCard">
+          <div class="pip-header">
+            <span class="pip-title"><span class="status-dot live"></span> 面捕 &amp; 口播监测</span>
+            <div class="pip-header-actions">
+              <button class="pip-mini-btn" id="btnPipCalibrate" title="以当前坐姿校准归零">校准</button>
+              <button class="pip-mini-btn" id="btnPipPrivacy" title="切换隐私点云模式">隐私</button>
+              <button class="pip-close" id="btnCloseFaceTrack" title="关闭面捕并释放摄像头">✕</button>
+            </div>
+          </div>
+          <div class="pip-video-box">
+            <video id="webcamVideo" autoplay playsinline muted></video>
+            <canvas id="faceOverlayCanvas" width="240" height="180"></canvas>
+            <span class="pip-face-tag" id="pipFaceTag">等待识别人脸...</span>
+          </div>
+          <div class="pip-mic-row">
+            <span class="mic-label">🎙 口播</span>
+            <div class="mic-meter">
+              <div class="mic-meter-fill" id="micMeterFill"></div>
+            </div>
+            <span class="mic-pct" id="micPct">0%</span>
+          </div>
+        </div>
+
+        <!-- Toast Notification Container -->
+        <div class="toast-host" id="toastHost"></div>
+      </section>
+
+      <!-- FLOATING LEFT DOCK: 10 Expressions + Motions + Stockings + Headtops + Props -->
       <aside class="dock dock-left" id="dockLeft">
+        <div class="mobile-sheet-handle" aria-hidden="true"><span></span></div>
         <div class="dock-pane active" id="leftPaneWardrobe">
           <!-- 10 Expressions -->
           <section class="panel-card">
@@ -99,6 +197,17 @@
             </div>
             <div class="expr-grid" id="exprGrid">
               <!-- Populated from EXPRESSION_LIST (10 expressions) -->
+            </div>
+          </section>
+
+          <!-- One-Click Animated Motions -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>互动动作</h2>
+              <button class="mini-btn" id="btnStopMotion">停止</button>
+            </div>
+            <div class="motion-grid" id="motionGrid">
+              <!-- Populated from MOTION_LIST -->
             </div>
           </section>
 
@@ -135,80 +244,9 @@
         </div>
       </aside>
 
-      <!-- CENTER STAGE: WebGL2 Interactive Canvas + Synchronized Pivot HUD -->
-      <section class="stage-wrap" id="stageWrap">
-        <canvas id="live2dCanvas"></canvas>
-        <canvas id="pivotCanvas" class="pivot-overlay"></canvas>
-        <video id="pipStreamVideo" playsinline muted hidden></video>
-
-        <!-- Loading Progress Overlay -->
-        <div class="loading-overlay" id="loadingOverlay">
-          <div class="loading-card">
-            <div class="loading-spinner"></div>
-            <h3 id="loadingTitle">正在初始化 WebGL2 网格与绿幕去底...</h3>
-            <p id="loadingSub">准备加载 ./layers/ 分层资源</p>
-            <div class="progress-bar">
-              <div class="progress-fill" id="loadingFill"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Subtle Top-Left HUD -->
-        <div class="stage-hud-tl" id="stageHudTl">
-          <div class="hud-chip">
-            <span class="hud-k">FPS</span>
-            <span class="hud-v" id="hudFps">60</span>
-          </div>
-          <div class="hud-chip">
-            <span class="hud-k">引擎</span>
-            <span class="hud-v" id="hudMeshInfo">WebGL2</span>
-          </div>
-          <div class="hud-chip">
-            <span class="hud-k">视角</span>
-            <span class="hud-v" id="hudCam">全身</span>
-          </div>
-        </div>
-
-        <!-- Stage Bottom Gesture Hint (Compact corner pill, never overlaps character) -->
-        <div class="stage-hud-bl" id="stageHudBl">
-          <span>滚轮缩放 · 拖拽平移 · H 纯净</span>
-        </div>
-
-        <!-- Floating Restore Button (visible only in Clean / Hide-UI mode) -->
-        <button class="restore-ui-btn hidden" id="btnRestoreUI" type="button">
-          恢复工作台面板 (H)
-        </button>
-
-        <!-- Floating Camera + Mic Lip-Sync PiP Card (Shown when Face Tracking is ON) -->
-        <div class="pip-card hidden" id="pipCard">
-          <div class="pip-header">
-            <span class="pip-title"><span class="status-dot live"></span> 面捕 &amp; 口播监测</span>
-            <div class="pip-header-actions">
-              <button class="pip-mini-btn" id="btnPipCalibrate" title="以当前坐姿校准归零">校准</button>
-              <button class="pip-mini-btn" id="btnPipPrivacy" title="切换隐私点云模式">隐私</button>
-              <button class="pip-close" id="btnCloseFaceTrack" title="关闭面捕并释放摄像头">✕</button>
-            </div>
-          </div>
-          <div class="pip-video-box">
-            <video id="webcamVideo" autoplay playsinline muted></video>
-            <canvas id="faceOverlayCanvas" width="240" height="180"></canvas>
-            <span class="pip-face-tag" id="pipFaceTag">等待识别人脸...</span>
-          </div>
-          <div class="pip-mic-row">
-            <span class="mic-label">🎙 口播</span>
-            <div class="mic-meter">
-              <div class="mic-meter-fill" id="micMeterFill"></div>
-            </div>
-            <span class="mic-pct" id="micPct">0%</span>
-          </div>
-        </div>
-
-        <!-- Toast Notification Container -->
-        <div class="toast-host" id="toastHost"></div>
-      </section>
-
-      <!-- RIGHT DOCK: 4 Pro Tabs (调参 | 物理 | 面捕 | 说话) -->
+      <!-- FLOATING RIGHT DOCK: 4 Pro Tabs (调参 | 物理 | 面捕 | 说话) -->
       <aside class="dock dock-right" id="dockRight">
+        <div class="mobile-sheet-handle" aria-hidden="true"><span></span></div>
         <div class="dock-tabs four">
           <button class="dock-tab active" data-right-tab="params">调参</button>
           <button class="dock-tab" data-right-tab="physics">物理</button>
@@ -344,11 +382,11 @@
           </section>
         </div>
 
-        <!-- Right Tab 2: Multi-Chain Spring Physics Engine -->
+        <!-- Right Tab 2: Multi-Chain Spring Physics, S-Curve Hip Wave & Audio -->
         <div class="dock-pane" id="rightPanePhysics">
           <section class="panel-card">
             <div class="panel-head">
-              <h2>弹簧物理引擎</h2>
+              <h2>弹簧物理与律动引擎</h2>
               <div class="head-actions">
                 <button class="mini-btn" id="btnBreezeToggle" title="一键开关微风拂发">〰 微风</button>
                 <button class="mini-btn" id="btnResetPhysics">重置物理</button>
@@ -363,27 +401,50 @@
                 <span class="sw-title">自动随机眨眼</span>
                 <input type="checkbox" id="chkAutoBlink" class="toggle-input" checked />
               </label>
+              <label class="switch-row highlight">
+                <div>
+                  <div class="sw-title">S型脊柱扭腰律动</div>
+                  <div class="sw-sub">腰くねくね · 骨盆与胸腔反相 S 曲线</div>
+                </div>
+                <input type="checkbox" id="chkHipWave" class="toggle-input accent" />
+              </label>
+              <label class="switch-row">
+                <span class="sw-title">互动触控音效 (SFX)</span>
+                <input type="checkbox" id="chkSfx" class="toggle-input" checked />
+              </label>
             </div>
             <div class="slider-stack compact">
+              <div class="slider-row">
+                <div class="slider-label"><span>S型律动幅度</span><output id="valHipAmp">1.00</output></div>
+                <input type="range" id="sliderHipAmp" min="0.3" max="1.8" step="0.05" value="1.00" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>S型律动速度</span><output id="valHipSpeed">1.00x</output></div>
+                <input type="range" id="sliderHipSpeed" min="0.5" max="2.0" step="0.05" value="1.00" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>胸摇软体弹性 (Bust)</span><output id="valPhyBust">0.75</output></div>
+                <input type="range" id="sliderPhyBust" min="0" max="1.6" step="0.05" value="0.75" />
+              </div>
               <div class="slider-row">
                 <div class="slider-label"><span>果冻眼弹性 (Jelly Eye)</span><output id="valPhyJelly">1.15</output></div>
                 <input type="range" id="sliderPhyJelly" min="0" max="2.0" step="0.05" value="1.15" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>发丝弹性</span><output id="valPhyHair">1.00</output></div>
-                <input type="range" id="sliderPhyHair" min="0" max="2.0" step="0.05" value="1.00" />
+                <div class="slider-label"><span>发丝弹性</span><output id="valPhyHair">1.05</output></div>
+                <input type="range" id="sliderPhyHair" min="0" max="2.0" step="0.05" value="1.05" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>裙摆布料飘动</span><output id="valPhySkirt">1.15</output></div>
-                <input type="range" id="sliderPhySkirt" min="0" max="2.0" step="0.05" value="1.15" />
+                <div class="slider-label"><span>裙摆布料飘动</span><output id="valPhySkirt">1.20</output></div>
+                <input type="range" id="sliderPhySkirt" min="0" max="2.0" step="0.05" value="1.20" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>蝴蝶结与猫尾弹性</span><output id="valPhyAcc">1.10</output></div>
-                <input type="range" id="sliderPhyAcc" min="0" max="2.0" step="0.05" value="1.10" />
+                <div class="slider-label"><span>蝴蝶结与猫尾弹性</span><output id="valPhyAcc">1.15</output></div>
+                <input type="range" id="sliderPhyAcc" min="0" max="2.0" step="0.05" value="1.15" />
               </div>
               <div class="slider-row">
-                <div class="slider-label"><span>猫耳弹性</span><output id="valPhyEar">1.05</output></div>
-                <input type="range" id="sliderPhyEar" min="0" max="2.0" step="0.05" value="1.05" />
+                <div class="slider-label"><span>猫耳弹性</span><output id="valPhyEar">1.10</output></div>
+                <input type="range" id="sliderPhyEar" min="0" max="2.0" step="0.05" value="1.10" />
               </div>
               <div class="slider-row">
                 <div class="slider-label"><span>阻尼系数</span><output id="valPhyDamp">0.85</output></div>
@@ -400,6 +461,10 @@
               <div class="slider-row">
                 <div class="slider-label"><span>微风风力强度</span><output id="valWind">0.12</output></div>
                 <input type="range" class="param-slider" data-param="wind" min="0" max="1" step="0.01" value="0.12" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>背景八音盒音量</span><output id="valBgmVol">36%</output></div>
+                <input type="range" id="sliderBgmVol" min="0" max="1" step="0.02" value="0.36" />
               </div>
             </div>
           </section>
@@ -575,6 +640,26 @@
           </section>
         </div>
       </aside>
+
+      <!-- Mobile Portrait Bottom Navigation Bar (Visible only on <= 900px) -->
+      <nav class="mobile-nav-bar" id="mobileNavBar" aria-label="移动端快捷导航">
+        <button class="mobile-nav-btn" data-mobile-sheet="left" type="button">
+          <span class="mn-ico">🎭</span>
+          <span class="mn-lbl">表情装扮</span>
+        </button>
+        <button class="mobile-nav-btn" data-mobile-sheet="right" type="button">
+          <span class="mn-ico">🎚</span>
+          <span class="mn-lbl">调参物理</span>
+        </button>
+        <button class="mobile-nav-btn" id="btnMobileAutoShow" type="button">
+          <span class="mn-ico">▶</span>
+          <span class="mn-lbl">自动演示</span>
+        </button>
+        <button class="mobile-nav-btn active" data-mobile-sheet="none" type="button">
+          <span class="mn-ico">✨</span>
+          <span class="mn-lbl">大舞台</span>
+        </button>
+      </nav>
     </main>
   </div>
 
