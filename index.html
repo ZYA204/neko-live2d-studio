@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEKO·Live2D Studio — WebGL2 调参台与面捕口播工作台</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="studio-shell" id="studioShell">
+    <!-- Top Studio Header Bar -->
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <path d="M6 15L9.5 5.5L16.5 11.5H19.5L26.5 5.5L30 15C31 18 31 23 28 27C25.5 30 22 31 18 31C14 31 10.5 30 8 27C5 23 5 18 6 15Z" fill="url(#catGrad)" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/>
+            <circle cx="13.5" cy="19.5" r="2.1" fill="#1E3A8A"/>
+            <circle cx="22.5" cy="19.5" r="2.1" fill="#1E3A8A"/>
+            <circle cx="14.2" cy="18.8" r="0.7" fill="#FFFFFF"/>
+            <circle cx="23.2" cy="18.8" r="0.7" fill="#FFFFFF"/>
+            <path d="M15.8 23.5C16.8 24.7 18 24.4 18 23.4C18 24.4 19.2 24.7 20.2 23.5" stroke="#2563EB" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="catGrad" x1="6" y1="6" x2="30" y2="31" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FFFFFF"/>
+                <stop offset="1" stop-color="#DBEAFE"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>NEKO·Live2D <span class="ver-tag">WebGL2</span></h1>
+          <span class="brand-sub">FFD 网格变形 · 换装 · ARKit 面捕 &amp; TTS</span>
+        </div>
+      </div>
+
+      <!-- Center Controls: Camera, Backgrounds, Pro Tools -->
+      <div class="topbar-center">
+        <div class="segmented" role="group" aria-label="视角切换">
+          <button class="seg-btn active" data-cam="full">全身</button>
+          <button class="seg-btn" data-cam="half">半身</button>
+          <button class="seg-btn" data-cam="face">特写</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="背景切换">
+          <button class="seg-btn active" data-bg="studio">暗紫</button>
+          <button class="seg-btn" data-bg="grid">网格</button>
+          <button class="seg-btn" data-bg="checker">透明</button>
+          <button class="seg-btn" data-bg="greenscreen">绿幕</button>
+          <button class="seg-btn" id="btnUploadBg" title="上传自定义背景图片">背景图</button>
+        </div>
+        <input type="file" id="bgFileInput" accept="image/*" hidden />
+
+        <div class="tool-btn-group">
+          <button class="tool-btn" id="btnToggleWire" title="切换 WebGL2 三角网格线框">
+            <span class="ico">⊞</span> 线框
+          </button>
+          <button class="tool-btn" id="btnTogglePivot" title="显示/隐藏骨骼与旋转锚点 (Pivot)">
+            <span class="ico">◎</span> 锚点
+          </button>
+          <button class="tool-btn" id="btnAlignAll" title="一键重置图层偏移与镜头对齐">
+            <span class="ico">⌖</span> 对齐
+          </button>
+          <button class="tool-btn icon-only" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>↶</button>
+          <button class="tool-btn icon-only" id="btnRedo" title="重做 (Ctrl+Y)" disabled>↷</button>
+          <button class="tool-btn" id="btnSnapshot" title="导出高清 PNG 快照">
+            <span class="ico">⤓</span> 快照
+          </button>
+          <button class="tool-btn" id="btnDesktopPip" title="弹出置顶小窗（桌宠/画中画）">
+            <span class="ico">❐</span> 小窗
+          </button>
+          <button class="tool-btn icon-only" id="btnCleanUI" title="纯净展示模式 / 隐藏所有面板 (H)">👁</button>
+          <button class="tool-btn icon-only" id="btnThemeToggle" title="切换浅色 / 深色主题">☾</button>
+        </div>
+      </div>
+
+      <!-- Right: Mode Badge + Independent Face-Tracking Switch -->
+      <div class="topbar-right">
+        <div class="mode-badge" id="modeBadge">
+          <span class="status-dot auto" id="modeDot"></span>
+          <span id="modeLabel">自主活动</span>
+        </div>
+
+        <button class="face-track-toggle" id="btnFaceTrackTop" type="button" aria-pressed="false">
+          <span class="ft-switch-track"><span class="ft-switch-thumb"></span></span>
+          <span class="ft-switch-text" id="btnFaceTrackTopText">开启面捕</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Studio Workspace -->
+    <main class="workspace">
+      <!-- LEFT DOCK: 10 Rich Expressions + Original Stockings + Fun Headtops + Mood Props -->
+      <aside class="dock dock-left" id="dockLeft">
+        <div class="dock-pane active" id="leftPaneWardrobe">
+          <!-- 10 Expressions -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>十种丰富表情</h2>
+            </div>
+            <div class="expr-grid" id="exprGrid">
+              <!-- Populated from EXPRESSION_LIST (10 expressions) -->
+            </div>
+          </section>
+
+          <!-- Stocking Swaps (WebGL2 Shader!) -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>丝袜换装 <span class="badge-pill soft">Shader</span></h2>
+            </div>
+            <div class="cosmetic-grid" id="stockingGrid">
+              <!-- Populated from STOCKING_STYLES -->
+            </div>
+          </section>
+
+          <!-- Fun Headtop / Hairstyles -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>趣味头型</h2>
+            </div>
+            <div class="cosmetic-grid" id="headtopGrid">
+              <!-- Populated from HEADTOP_STYLES -->
+            </div>
+          </section>
+
+          <!-- Multi-Toggle Mood Props -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>趣味挂件</h2>
+              <button class="mini-btn" id="btnClearProps">全部收起</button>
+            </div>
+            <div class="prop-grid" id="propGrid">
+              <!-- Populated from MOOD_PROPS -->
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- CENTER STAGE: WebGL2 Interactive Canvas + Synchronized Pivot HUD -->
+      <section class="stage-wrap" id="stageWrap">
+        <canvas id="live2dCanvas"></canvas>
+        <canvas id="pivotCanvas" class="pivot-overlay"></canvas>
+        <video id="pipStreamVideo" playsinline muted hidden></video>
+
+        <!-- Loading Progress Overlay -->
+        <div class="loading-overlay" id="loadingOverlay">
+          <div class="loading-card">
+            <div class="loading-spinner"></div>
+            <h3 id="loadingTitle">正在初始化 WebGL2 网格与绿幕去底...</h3>
+            <p id="loadingSub">准备加载 ./layers/ 分层资源</p>
+            <div class="progress-bar">
+              <div class="progress-fill" id="loadingFill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle Top-Left HUD -->
+        <div class="stage-hud-tl" id="stageHudTl">
+          <div class="hud-chip">
+            <span class="hud-k">FPS</span>
+            <span class="hud-v" id="hudFps">60</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-k">引擎</span>
+            <span class="hud-v" id="hudMeshInfo">WebGL2</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-k">视角</span>
+            <span class="hud-v" id="hudCam">全身</span>
+          </div>
+        </div>
+
+        <!-- Stage Bottom Gesture Hint (Compact corner pill, never overlaps character) -->
+        <div class="stage-hud-bl" id="stageHudBl">
+          <span>滚轮缩放 · 拖拽平移 · H 纯净</span>
+        </div>
+
+        <!-- Floating Restore Button (visible only in Clean / Hide-UI mode) -->
+        <button class="restore-ui-btn hidden" id="btnRestoreUI" type="button">
+          恢复工作台面板 (H)
+        </button>
+
+        <!-- Floating Camera + Mic Lip-Sync PiP Card (Shown when Face Tracking is ON) -->
+        <div class="pip-card hidden" id="pipCard">
+          <div class="pip-header">
+            <span class="pip-title"><span class="status-dot live"></span> 面捕 &amp; 口播监测</span>
+            <div class="pip-header-actions">
+              <button class="pip-mini-btn" id="btnPipCalibrate" title="以当前坐姿校准归零">校准</button>
+              <button class="pip-mini-btn" id="btnPipPrivacy" title="切换隐私点云模式">隐私</button>
+              <button class="pip-close" id="btnCloseFaceTrack" title="关闭面捕并释放摄像头">✕</button>
+            </div>
+          </div>
+          <div class="pip-video-box">
+            <video id="webcamVideo" autoplay playsinline muted></video>
+            <canvas id="faceOverlayCanvas" width="240" height="180"></canvas>
+            <span class="pip-face-tag" id="pipFaceTag">等待识别人脸...</span>
+          </div>
+          <div class="pip-mic-row">
+            <span class="mic-label">🎙 口播</span>
+            <div class="mic-meter">
+              <div class="mic-meter-fill" id="micMeterFill"></div>
+            </div>
+            <span class="mic-pct" id="micPct">0%</span>
+          </div>
+        </div>
+
+        <!-- Toast Notification Container -->
+        <div class="toast-host" id="toastHost"></div>
+      </section>
+
+      <!-- RIGHT DOCK: 4 Pro Tabs (调参 | 物理 | 面捕 | 说话) -->
+      <aside class="dock dock-right" id="dockRight">
+        <div class="dock-tabs four">
+          <button class="dock-tab active" data-right-tab="params">调参</button>
+          <button class="dock-tab" data-right-tab="physics">物理</button>
+          <button class="dock-tab" data-right-tab="tracking">面捕</button>
+          <button class="dock-tab" data-right-tab="tts">说话</button>
+        </div>
+
+        <!-- Right Tab 1: Live2D Parameters -->
+        <div class="dock-pane active" id="rightPaneParams">
+          <!-- Head & Body Pose -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>头部与身体姿态</h2>
+              <div class="head-actions">
+                <button class="mini-btn" data-reset-group="head">重置</button>
+                <button class="mini-btn primary-soft" id="btnResetAllParams">全部复位</button>
+              </div>
+            </div>
+            <div class="slider-stack compact">
+              <div class="slider-row">
+                <div class="slider-label"><span>左右转 (Angle X)</span><output id="valAngleX">0.0°</output></div>
+                <input type="range" class="param-slider" data-param="angleX" min="-30" max="30" step="0.5" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>上下仰俯 (Angle Y)</span><output id="valAngleY">0.0°</output></div>
+                <input type="range" class="param-slider" data-param="angleY" min="-30" max="30" step="0.5" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>歪头倾斜 (Angle Z)</span><output id="valAngleZ">0.0°</output></div>
+                <input type="range" class="param-slider" data-param="angleZ" min="-30" max="30" step="0.5" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>身体微摆 (Body Z)</span><output id="valBodyZ">0.0°</output></div>
+                <input type="range" class="param-slider" data-param="bodyZ" min="-15" max="15" step="0.5" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>双臂摆动姿态 (Arm)</span><output id="valArmSwing">0.00</output></div>
+                <input type="range" class="param-slider" data-param="armSwing" min="-1" max="1" step="0.02" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>猫耳立耳 / 压耳</span><output id="valEarDroop">0.00</output></div>
+                <input type="range" class="param-slider" data-param="earDroop" min="-0.6" max="1.0" step="0.02" value="0" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Eyes & Special Eye FX -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>眼部与眼神特效</h2>
+              <div class="head-actions">
+                <label class="link-eyes-toggle"><input type="checkbox" id="chkLinkEyes" checked /> 联动</label>
+                <button class="mini-btn" id="btnManualBlink">眨眼</button>
+                <button class="mini-btn" data-reset-group="eyes">重置</button>
+              </div>
+            </div>
+            <div class="slider-stack compact">
+              <div class="slider-row">
+                <div class="slider-label"><span>左眼开合</span><output id="valEyeL">1.00</output></div>
+                <input type="range" class="param-slider" data-param="eyeLOpen" min="0" max="1" step="0.01" value="1" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>右眼开合</span><output id="valEyeR">1.00</output></div>
+                <input type="range" class="param-slider" data-param="eyeROpen" min="0" max="1" step="0.01" value="1" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>微笑弯眼弧度</span><output id="valEyeSmile">0.00</output></div>
+                <input type="range" class="param-slider" data-param="eyeLSmile" min="0" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>眼球左右位移 (X)</span><output id="valEyeBallX">0.00</output></div>
+                <input type="range" class="param-slider" data-param="eyeBallX" min="-1" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>眼球上下位移 (Y)</span><output id="valEyeBallY">0.00</output></div>
+                <input type="range" class="param-slider" data-param="eyeBallY" min="-1" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>星芒惊喜眼</span><output id="valStarryEye">0.00</output></div>
+                <input type="range" class="param-slider" data-param="starryEye" min="0" max="1" step="0.02" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>爱心心动眼</span><output id="valHeartEye">0.00</output></div>
+                <input type="range" class="param-slider" data-param="heartEye" min="0" max="1" step="0.02" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>晕眩蚊香眼</span><output id="valDizzyEye">0.00</output></div>
+                <input type="range" class="param-slider" data-param="dizzyEye" min="0" max="1" step="0.02" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>委屈泪光</span><output id="valTearLevel">0.00</output></div>
+                <input type="range" class="param-slider" data-param="tearLevel" min="0" max="1" step="0.02" value="0" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Brows, Mouth, Cheek Puff & Blush -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>眉毛、嘴部与脸颊</h2>
+              <button class="mini-btn" data-reset-group="face">重置</button>
+            </div>
+            <div class="slider-stack compact">
+              <div class="slider-row">
+                <div class="slider-label"><span>眉毛高低 (Brow Y)</span><output id="valBrowY">0.00</output></div>
+                <input type="range" class="param-slider" data-param="browY" min="-1" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>眉毛倾斜 (Angle)</span><output id="valBrowAngle">0.00</output></div>
+                <input type="range" class="param-slider" data-param="browAngle" min="-1" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>眉毛弯曲度 (Curve)</span><output id="valBrowCurve">0.00</output></div>
+                <input type="range" class="param-slider" data-param="browCurve" min="-1" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>嘴巴张合 (Open)</span><output id="valMouthOpen">0.00</output></div>
+                <input type="range" class="param-slider" data-param="mouthOpen" min="0" max="1" step="0.01" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>微笑弧度 (Form)</span><output id="valMouthForm">0.25</output></div>
+                <input type="range" class="param-slider" data-param="mouthForm" min="-1" max="1" step="0.01" value="0.25" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>鼓腮害羞 (Cheek Puff)</span><output id="valCheekPuff">0.00</output></div>
+                <input type="range" class="param-slider" data-param="cheekPuff" min="0" max="1" step="0.02" value="0" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>脸颊腮红 (Blush)</span><output id="valBlush">0.16</output></div>
+                <input type="range" class="param-slider" data-param="blush" min="0" max="1" step="0.01" value="0.16" />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Tab 2: Multi-Chain Spring Physics Engine -->
+        <div class="dock-pane" id="rightPanePhysics">
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>弹簧物理引擎</h2>
+              <div class="head-actions">
+                <button class="mini-btn" id="btnBreezeToggle" title="一键开关微风拂发">〰 微风</button>
+                <button class="mini-btn" id="btnResetPhysics">重置物理</button>
+              </div>
+            </div>
+            <div class="switch-list">
+              <label class="switch-row">
+                <span class="sw-title">自然呼吸起伏</span>
+                <input type="checkbox" id="chkNaturalBreath" class="toggle-input" checked />
+              </label>
+              <label class="switch-row">
+                <span class="sw-title">自动随机眨眼</span>
+                <input type="checkbox" id="chkAutoBlink" class="toggle-input" checked />
+              </label>
+            </div>
+            <div class="slider-stack compact">
+              <div class="slider-row">
+                <div class="slider-label"><span>果冻眼弹性 (Jelly Eye)</span><output id="valPhyJelly">1.15</output></div>
+                <input type="range" id="sliderPhyJelly" min="0" max="2.0" step="0.05" value="1.15" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>发丝弹性</span><output id="valPhyHair">1.00</output></div>
+                <input type="range" id="sliderPhyHair" min="0" max="2.0" step="0.05" value="1.00" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>裙摆布料飘动</span><output id="valPhySkirt">1.15</output></div>
+                <input type="range" id="sliderPhySkirt" min="0" max="2.0" step="0.05" value="1.15" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>蝴蝶结与猫尾弹性</span><output id="valPhyAcc">1.10</output></div>
+                <input type="range" id="sliderPhyAcc" min="0" max="2.0" step="0.05" value="1.10" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>猫耳弹性</span><output id="valPhyEar">1.05</output></div>
+                <input type="range" id="sliderPhyEar" min="0" max="2.0" step="0.05" value="1.05" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>阻尼系数</span><output id="valPhyDamp">0.85</output></div>
+                <input type="range" id="sliderPhyDamp" min="0.35" max="1.6" step="0.05" value="0.85" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>呼吸速率</span><output id="valPhyBreathRate">1.00x</output></div>
+                <input type="range" id="sliderPhyBreathRate" min="0.4" max="2.0" step="0.05" value="1.00" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>眨眼间隔</span><output id="valPhyBlinkInt">3.40s</output></div>
+                <input type="range" id="sliderPhyBlinkInt" min="1.2" max="6.5" step="0.1" value="3.4" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>微风风力强度</span><output id="valWind">0.12</output></div>
+                <input type="range" class="param-slider" data-param="wind" min="0" max="1" step="0.01" value="0.12" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Live 12-Channel Physics Output Telemetry -->
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>实时物理输出监测</h2>
+              <span class="badge-pill soft">12 路实时</span>
+            </div>
+            <div class="phy-meters" id="phyMeters">
+              <div class="phy-m-row"><span>后发中段</span><div class="phy-bar"><div class="phy-fill" id="pmBackMid"></div></div></div>
+              <div class="phy-m-row"><span>后发发尾</span><div class="phy-bar"><div class="phy-fill" id="pmBackTip"></div></div></div>
+              <div class="phy-m-row"><span>前刘海</span><div class="phy-bar"><div class="phy-fill" id="pmFront"></div></div></div>
+              <div class="phy-m-row"><span>左右侧发</span><div class="phy-bar"><div class="phy-fill" id="pmSideHair"></div></div></div>
+              <div class="phy-m-row"><span>双臂摆动</span><div class="phy-bar"><div class="phy-fill" id="pmArms"></div></div></div>
+              <div class="phy-m-row"><span>蝴蝶结</span><div class="phy-bar"><div class="phy-fill" id="pmRibbon"></div></div></div>
+              <div class="phy-m-row"><span>左猫耳</span><div class="phy-bar"><div class="phy-fill" id="pmEarL"></div></div></div>
+              <div class="phy-m-row"><span>右猫耳</span><div class="phy-bar"><div class="phy-fill" id="pmEarR"></div></div></div>
+              <div class="phy-m-row"><span>猫尾摇摆</span><div class="phy-bar"><div class="phy-fill" id="pmTail"></div></div></div>
+              <div class="phy-m-row"><span>裙摆布料</span><div class="phy-bar"><div class="phy-fill" id="pmSkirt"></div></div></div>
+              <div class="phy-m-row"><span>果冻眼</span><div class="phy-bar"><div class="phy-fill" id="pmJelly"></div></div></div>
+              <div class="phy-m-row"><span>头饰弹跳</span><div class="phy-bar"><div class="phy-fill" id="pmHeadProp"></div></div></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Tab 3: Autonomous + ARKit Face Tracking + OBS -->
+        <div class="dock-pane" id="rightPaneTracking">
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>双模式驱动</h2>
+              <span class="badge-pill" id="trackStatusPill">自主活动</span>
+            </div>
+            <div class="switch-list">
+              <label class="switch-row">
+                <div>
+                  <div class="sw-title">自主活动模式</div>
+                  <div class="sw-sub">无需摄像头 · 自然呼吸、随机眨眼、微摆</div>
+                </div>
+                <input type="checkbox" id="chkAutonomous" class="toggle-input" checked />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <div class="sw-title">鼠标视线跟随</div>
+                  <div class="sw-sub">自主模式下眼球与头部跟随光标</div>
+                </div>
+                <input type="checkbox" id="chkMouseFollow" class="toggle-input" checked />
+              </label>
+
+              <div class="divider-line"></div>
+
+              <div class="switch-row highlight">
+                <div>
+                  <div class="sw-title">面部识别 + 麦克风口播</div>
+                  <div class="sw-sub" id="trackSubText">MediaPipe ARKit 52 转头/眨眼/鼓腮 + 音量口播</div>
+                </div>
+                <input type="checkbox" id="chkFaceTrack" class="toggle-input accent" />
+              </div>
+            </div>
+
+            <!-- Calibration & Privacy Quick Action Buttons -->
+            <div class="ft-btn-row">
+              <button class="tool-btn" id="btnCalibrate" type="button">⌖ 一键校准</button>
+              <button class="tool-btn" id="btnPrivacyMode" type="button">🛡 隐私点云</button>
+            </div>
+
+            <div class="ft-extra-controls">
+              <label class="mini-check"><input type="checkbox" id="chkMicLipSync" checked /> 麦克风口播</label>
+              <label class="mini-check"><input type="checkbox" id="chkMirrorCam" checked /> 镜像画面</label>
+              <label class="mini-check"><input type="checkbox" id="chkShowMesh" checked /> 人脸点云</label>
+            </div>
+
+            <div class="slider-stack compact">
+              <div class="slider-row">
+                <div class="slider-label"><span>面捕平滑度</span><output id="valFtSmooth">0.35</output></div>
+                <input type="range" id="sliderFtSmooth" min="0.1" max="0.85" step="0.05" value="0.35" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>头部增益</span><output id="valFtHeadGain">1.15</output></div>
+                <input type="range" id="sliderFtHeadGain" min="0.5" max="2.0" step="0.05" value="1.15" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>表情增益</span><output id="valFtExprGain">1.15</output></div>
+                <input type="range" id="sliderFtExprGain" min="0.5" max="2.0" step="0.05" value="1.15" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>麦克风收音灵敏度</span><output id="valMicSens">1.4x</output></div>
+                <input type="range" id="sliderMicSens" min="0.5" max="3.0" step="0.1" value="1.4" />
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>OBS 直播透明源</h2>
+            </div>
+            <p class="panel-hint">复制带 <code>?obs=1</code> 的透明源链接粘贴到 OBS 浏览器源，自动隐藏全部控件并输出真透明 Alpha 通道。</p>
+            <button class="action-btn-full" id="btnCopyObsLink" type="button">📋 复制 OBS 透明源链接</button>
+          </section>
+        </div>
+
+        <!-- Right Tab 4: TTS Speech & Lip-Sync -->
+        <div class="dock-pane" id="rightPaneTts">
+          <section class="panel-card">
+            <div class="panel-head">
+              <h2>语音朗读与口型驱动</h2>
+              <span class="badge-pill soft" id="ttsStatusBadge">待机</span>
+            </div>
+
+            <textarea id="ttsTextInput" class="tts-textarea" rows="3" placeholder="输入中文或英文台词，点击朗读自动驱动嘴型...">喵呜～欢迎来到 NEKO Live2D 调参工作台！</textarea>
+
+            <div class="tts-action-row">
+              <button class="action-btn-full primary" id="btnTtsSpeak" type="button">▶ 开始朗读</button>
+              <button class="tool-btn" id="btnTtsStop" type="button">■ 停止</button>
+            </div>
+
+            <div class="tts-samples" id="ttsSamples">
+              <!-- Populated from SAMPLE_PHRASES -->
+            </div>
+
+            <div class="segmented full-w" role="group">
+              <button class="seg-btn active" data-tts-mode="browser">浏览器内置（免费）</button>
+              <button class="seg-btn" data-tts-mode="cloud">云端 API</button>
+            </div>
+
+            <!-- Browser Built-in TTS Settings -->
+            <div class="tts-subpane active" id="ttsPaneBrowser">
+              <div class="field-row">
+                <label for="ttsVoiceSelect">系统音色（仅中文 / 英语）</label>
+                <select id="ttsVoiceSelect" class="studio-select"></select>
+              </div>
+              <div class="slider-stack compact">
+                <div class="slider-row">
+                  <div class="slider-label"><span>语速</span><output id="valTtsRate">1.00x</output></div>
+                  <input type="range" id="sliderTtsRate" min="0.6" max="1.8" step="0.05" value="1.0" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-label"><span>音调</span><output id="valTtsPitch">1.10</output></div>
+                  <input type="range" id="sliderTtsPitch" min="0.6" max="1.6" step="0.05" value="1.1" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Cloud OpenAI-Compatible TTS Settings -->
+            <div class="tts-subpane" id="ttsPaneCloud">
+              <div class="provider-pills" id="cloudProviderPills">
+                <button class="mini-btn primary-soft active" data-provider="openai">OpenAI</button>
+                <button class="mini-btn" data-provider="siliconflow">硅基流动</button>
+                <button class="mini-btn" data-provider="groq">Groq</button>
+              </div>
+              <div class="field-row">
+                <label for="ttsCloudUrl">接口地址 (Base URL)</label>
+                <input type="text" id="ttsCloudUrl" class="studio-input" value="https://api.openai.com/v1" />
+              </div>
+              <div class="field-row">
+                <label for="ttsCloudKey">API Key（仅保存在本机浏览器）</label>
+                <input type="password" id="ttsCloudKey" class="studio-input" placeholder="sk-..." />
+              </div>
+              <div class="field-row">
+                <label for="ttsCloudModel">模型</label>
+                <input type="text" id="ttsCloudModel" class="studio-input" value="tts-1" />
+              </div>
+              <div class="field-row">
+                <label for="ttsCloudVoice">音色</label>
+                <input type="text" id="ttsCloudVoice" class="studio-input" value="alloy" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>云端语速</span><output id="valCloudSpeed">1.00x</output></div>
+                <input type="range" id="sliderCloudSpeed" min="0.5" max="2.0" step="0.05" value="1.0" />
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
